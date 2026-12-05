@@ -16,7 +16,7 @@ import {
   Clipboard,
   Platform,
   BackHandler,
-  ImageBackground,
+  Image,
   Dimensions
 } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -570,38 +570,40 @@ export default function App() {
     >
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      {/* Kompletter Full-Bleed Header */}
+      {/* Vollständig sichtbares Header-Banner ohne überlagertes Zahnrad */}
       <View style={styles.bannerWrapper}>
-        <ImageBackground
+        <Image
           source={HEADER_BANNER}
-          style={styles.bannerHeader}
-          imageStyle={styles.bannerImage}
-          resizeMode="stretch"
-        >
+          style={styles.bannerImage}
+          resizeMode="contain"
+        />
+      </View>
+
+      {/* Suchleiste + Einstellungen-Button daneben */}
+      <View style={[styles.searchFilterContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
+        <View style={styles.searchTopRow}>
+          <View style={[styles.searchBarWrapper, { backgroundColor: theme.inputBg, borderColor: theme.border, flex: 1 }]}>
+            <TextInput
+              placeholder="🔍 Suchen..."
+              placeholderTextColor={theme.subtext}
+              style={[styles.searchInput, { color: theme.text }]}
+              value={searchQuery}
+              onChangeText={(text) => { resetInactivityTimer(); setSearchQuery(text); }}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchBtn}>
+                <Text style={{ color: theme.subtext, fontSize: 14, fontWeight: 'bold' }}>✕</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
           <TouchableOpacity
             onPress={() => { resetInactivityTimer(); setIsSettingsOpen(true); }}
-            style={styles.bannerSettingsBtn}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={[styles.settingsInlineBtn, { backgroundColor: theme.inputBg, borderColor: theme.border }]}
+            accessibilityLabel="Einstellungen öffnen"
           >
             <Text style={{ fontSize: 19 }}>⚙️</Text>
           </TouchableOpacity>
-        </ImageBackground>
-      </View>
-
-      <View style={[styles.searchFilterContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
-        <View style={[styles.searchBarWrapper, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
-          <TextInput
-            placeholder="🔍 Suchen..."
-            placeholderTextColor={theme.subtext}
-            style={[styles.searchInput, { color: theme.text }]}
-            value={searchQuery}
-            onChangeText={(text) => { resetInactivityTimer(); setSearchQuery(text); }}
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchBtn}>
-              <Text style={{ color: theme.subtext, fontSize: 14, fontWeight: 'bold' }}>✕</Text>
-            </TouchableOpacity>
-          )}
         </View>
 
         {activeAuditFilter && (
@@ -1199,7 +1201,7 @@ const darkTheme = {
 };
 
 const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44;
-const BANNER_HEIGHT = Math.round(SCREEN_WIDTH * 0.34);
+const BANNER_HEIGHT = Math.round(SCREEN_WIDTH * 0.44);
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
@@ -1209,34 +1211,21 @@ const styles = StyleSheet.create({
   },
   bannerWrapper: {
     width: '100%',
-    backgroundColor: '#041226',
+    height: BANNER_HEIGHT,
+    paddingTop: STATUSBAR_HEIGHT,
+    backgroundColor: '#041024',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
     elevation: 4,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 4,
   },
-  bannerHeader: {
-    width: '100%',
-    height: BANNER_HEIGHT,
-    paddingTop: STATUSBAR_HEIGHT + 4,
-    paddingRight: 12,
-    justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-  },
   bannerImage: {
     width: '100%',
     height: '100%',
-  },
-  bannerSettingsBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(6, 26, 58, 0.65)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   header: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16,
@@ -1249,9 +1238,18 @@ const styles = StyleSheet.create({
   tabItem: { flex: 1, paddingVertical: 12, alignItems: 'center' },
   tabText: { fontSize: 13, fontWeight: 'bold' },
   searchFilterContainer: { paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1 },
+  searchTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   searchBarWrapper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14 },
   clearSearchBtn: { padding: 6 },
+  settingsInlineBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   filterBanner: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingHorizontal: 4 },
   filterBannerText: { fontSize: 12, fontWeight: 'bold', color: '#EF4444' },
   healthBanner: {
