@@ -15,13 +15,17 @@ import {
   Linking,
   Clipboard,
   Platform,
-  BackHandler
+  BackHandler,
+  ImageBackground
 } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as FileSystem from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Pfad zu deinem gespeicherten Panorama-Bannerbild anpassen:
+const HEADER_BANNER = require('./assets/header-banner.png');
 
 export default function App() {
   const [isLocked, setIsLocked] = useState(true);
@@ -49,7 +53,7 @@ export default function App() {
 
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [backupPassword, setBackupPassword] = useState('');
-  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState(''); // Neu: Bestätigungsfeld
+  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState('');
   const [backupActionType, setBackupActionType] = useState(null);
   const [pendingImportUri, setPendingImportUri] = useState(null);
 
@@ -209,7 +213,7 @@ export default function App() {
   const handleStartExport = () => {
     resetInactivityTimer();
     setBackupPassword('');
-    setBackupPasswordConfirm(''); // Zurücksetzen
+    setBackupPasswordConfirm('');
     setBackupActionType('export');
     setIsBackupModalOpen(true);
   };
@@ -224,7 +228,7 @@ export default function App() {
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setPendingImportUri(result.assets[0].uri);
         setBackupPassword('');
-        setBackupPasswordConfirm(''); // Zurücksetzen
+        setBackupPasswordConfirm('');
         setBackupActionType('import');
         setIsBackupModalOpen(true);
       }
@@ -242,7 +246,6 @@ export default function App() {
       Alert.alert('Fehler', 'Bitte gib ein Passwort für das Backup ein.');
       return;
     }
-    // NEU: Überprüfen, ob die Passwörter übereinstimmen
     if (backupPassword !== backupPasswordConfirm) {
       Alert.alert('Fehler', 'Die Passwörter stimmen nicht überein. Bitte überprüfe deine Eingabe.');
       return;
@@ -541,7 +544,7 @@ export default function App() {
   if (isLocked) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
         <View style={[styles.lockCard, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
           <Text style={{ fontSize: 40, textAlign: 'center', marginBottom: 12 }}>🛡️</Text>
           <Text style={[styles.modalTitle, { textAlign: 'center', color: theme.text }]}>Biometrisch geschützt</Text>
@@ -560,22 +563,28 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView 
+    <View 
       style={[styles.container, { backgroundColor: theme.bg }]}
       onTouchStart={resetInactivityTimer}
     >
-      <StatusBar barStyle="light-content" />
+      {/* Transparente Statusleiste für Full-Bleed-Header */}
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      {/* Header */}
-      <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
-        <View style={styles.headerLeft}>
-          <Text style={{ fontSize: 22, marginRight: 8 }}>🔐</Text>
-          <Text style={styles.headerTitle}>Password Manager</Text>
-        </View>
-        <TouchableOpacity onPress={() => { resetInactivityTimer(); setIsSettingsOpen(true); }} style={styles.iconButton}>
+      {/* Full-Bleed Panorama-Banner-Header */}
+      <ImageBackground
+        source={HEADER_BANNER}
+        style={styles.bannerHeader}
+        imageStyle={styles.bannerImage}
+        resizeMode="cover"
+      >
+        <TouchableOpacity
+          onPress={() => { resetInactivityTimer(); setIsSettingsOpen(true); }}
+          style={styles.bannerSettingsBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
           <Text style={{ fontSize: 20 }}>⚙️</Text>
         </TouchableOpacity>
-      </View>
+      </ImageBackground>
 
       {/* Suchleiste & Filter */}
       <View style={[styles.searchFilterContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
@@ -780,7 +789,7 @@ export default function App() {
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
 
-      {/* Backup Password Modal (Mit Bestätigungsfeld für Export) */}
+      {/* Backup Password Modal */}
       <Modal visible={isBackupModalOpen} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: theme.cardBg }]}>
@@ -803,7 +812,6 @@ export default function App() {
               autoCapitalize="none"
             />
 
-            {/* NEU: Das Bestätigungsfeld wird nur beim Exportieren angezeigt */}
             {backupActionType === 'export' && (
               <TextInput
                 placeholder="Passwort wiederholen"
@@ -968,7 +976,7 @@ export default function App() {
 
       {/* Settings Modal (Tabs) */}
       <Modal visible={isSettingsOpen} animationType="slide">
-        <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }]}>
           <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
             <View style={styles.headerLeft}>
               <Text style={styles.headerTitle}>Einstellungen</Text>
@@ -1128,7 +1136,7 @@ export default function App() {
 
       {/* Handbuch Modal */}
       <Modal visible={isGuideOpen} animationType="fade">
-        <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
+        <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }]}>
           <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
             <View style={styles.headerLeft}>
               <Text style={styles.headerTitle}>Benutzerhandbuch</Text>
@@ -1180,27 +1188,58 @@ export default function App() {
           </ScrollView>
         </SafeAreaView>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const lightTheme = {
-  bg: '#F1F5F9', headerBg: '#2563EB', cardBg: '#FFFFFF', inputBg: '#F8FAFC',
+  bg: '#F1F5F9', headerBg: '#061A3A', cardBg: '#FFFFFF', inputBg: '#F8FAFC',
   text: '#1E293B', subtext: '#64748B', border: '#E2E8F0', primary: '#2563EB',
   primaryLight: '#DBEAFE', actionBg: '#F1F5F9', dangerBg: '#FEE2E2'
 };
 
 const darkTheme = {
-  bg: '#090D16', headerBg: '#1E293B', cardBg: '#111827', inputBg: '#1F2937',
+  bg: '#090D16', headerBg: '#061A3A', cardBg: '#111827', inputBg: '#1F2937',
   text: '#F3F4F6', subtext: '#9CA3AF', border: '#1F2937', primary: '#3B82F6',
   primaryLight: '#1E3A8A', actionBg: '#1F2937', dangerBg: '#450A0A'
 };
+
+const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44;
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   lockCard: {
     width: '88%', maxWidth: 380, borderRadius: 20, borderWidth: 1, padding: 24, elevation: 6,
     shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8
+  },
+  // Neuer Full-Bleed Panorama-Banner-Header
+  bannerHeader: {
+    width: '100%',
+    height: STATUSBAR_HEIGHT + 86,
+    paddingTop: STATUSBAR_HEIGHT,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    alignItems: 'flex-end',
+    backgroundColor: '#061A3A',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+  },
+  bannerImage: {
+    width: '100%',
+    height: '100%',
+  },
+  bannerSettingsBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(6, 26, 58, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   header: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16,
