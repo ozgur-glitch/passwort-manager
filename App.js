@@ -24,7 +24,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const HEADER_BANNER = require('./Header.png');
+const HEADER_BANNER = require('./header.png');
 
 export default function App() {
   const [isLocked, setIsLocked] = useState(true);
