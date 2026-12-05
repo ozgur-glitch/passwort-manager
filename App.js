@@ -16,7 +16,8 @@ import {
   Clipboard,
   Platform,
   BackHandler,
-  ImageBackground
+  ImageBackground,
+  Dimensions
 } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as FileSystem from 'expo-file-system';
@@ -25,6 +26,7 @@ import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const HEADER_BANNER = require('./header.png');
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function App() {
   const [isLocked, setIsLocked] = useState(true);
@@ -568,20 +570,23 @@ export default function App() {
     >
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      <ImageBackground
-        source={HEADER_BANNER}
-        style={styles.bannerHeader}
-        imageStyle={styles.bannerImage}
-        resizeMode="cover"
-      >
-        <TouchableOpacity
-          onPress={() => { resetInactivityTimer(); setIsSettingsOpen(true); }}
-          style={styles.bannerSettingsBtn}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+      {/* Kompletter Full-Bleed Header */}
+      <View style={styles.bannerWrapper}>
+        <ImageBackground
+          source={HEADER_BANNER}
+          style={styles.bannerHeader}
+          imageStyle={styles.bannerImage}
+          resizeMode="stretch"
         >
-          <Text style={{ fontSize: 20 }}>⚙️</Text>
-        </TouchableOpacity>
-      </ImageBackground>
+          <TouchableOpacity
+            onPress={() => { resetInactivityTimer(); setIsSettingsOpen(true); }}
+            style={styles.bannerSettingsBtn}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Text style={{ fontSize: 19 }}>⚙️</Text>
+          </TouchableOpacity>
+        </ImageBackground>
+      </View>
 
       <View style={[styles.searchFilterContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
         <View style={[styles.searchBarWrapper, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
@@ -1194,6 +1199,7 @@ const darkTheme = {
 };
 
 const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44;
+const BANNER_HEIGHT = Math.round(SCREEN_WIDTH * 0.34);
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
@@ -1201,31 +1207,34 @@ const styles = StyleSheet.create({
     width: '88%', maxWidth: 380, borderRadius: 20, borderWidth: 1, padding: 24, elevation: 6,
     shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8
   },
-  bannerHeader: {
+  bannerWrapper: {
     width: '100%',
-    height: STATUSBAR_HEIGHT + 86,
-    paddingTop: STATUSBAR_HEIGHT,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
-    backgroundColor: '#061A3A',
+    backgroundColor: '#041226',
     elevation: 4,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 4,
   },
+  bannerHeader: {
+    width: '100%',
+    height: BANNER_HEIGHT,
+    paddingTop: STATUSBAR_HEIGHT + 4,
+    paddingRight: 12,
+    justifyContent: 'flex-start',
+    alignItems: 'flex-end',
+  },
   bannerImage: {
     width: '100%',
     height: '100%',
   },
   bannerSettingsBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(6, 26, 58, 0.55)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(6, 26, 58, 0.65)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     justifyContent: 'center',
     alignItems: 'center',
   },
