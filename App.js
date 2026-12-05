@@ -24,8 +24,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Pfad zu deinem gespeicherten Panorama-Bannerbild anpassen:
-const HEADER_BANNER = require('./assets/header-banner.png');
+const HEADER_BANNER = require('./Header.png');
 
 export default function App() {
   const [isLocked, setIsLocked] = useState(true);
@@ -567,10 +566,8 @@ export default function App() {
       style={[styles.container, { backgroundColor: theme.bg }]}
       onTouchStart={resetInactivityTimer}
     >
-      {/* Transparente Statusleiste für Full-Bleed-Header */}
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      {/* Full-Bleed Panorama-Banner-Header */}
       <ImageBackground
         source={HEADER_BANNER}
         style={styles.bannerHeader}
@@ -586,7 +583,6 @@ export default function App() {
         </TouchableOpacity>
       </ImageBackground>
 
-      {/* Suchleiste & Filter */}
       <View style={[styles.searchFilterContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
         <View style={[styles.searchBarWrapper, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
           <TextInput
@@ -613,7 +609,6 @@ export default function App() {
         )}
       </View>
 
-      {/* Security Health Score Banner */}
       <View style={[styles.healthBanner, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
         <View style={styles.healthBannerLeft}>
           <Text style={{ fontSize: 24, marginRight: 10 }}>🛡️</Text>
@@ -629,7 +624,6 @@ export default function App() {
         </View>
       </View>
 
-      {/* Main List */}
       <FlatList
         data={filteredPasswords}
         keyExtractor={(item) => item.id}
@@ -781,7 +775,6 @@ export default function App() {
         }
       />
 
-      {/* Floating Action Button */}
       <TouchableOpacity
         style={[styles.fab, { backgroundColor: theme.primary }]}
         onPress={handleOpenAddModal}
@@ -789,7 +782,6 @@ export default function App() {
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
 
-      {/* Backup Password Modal */}
       <Modal visible={isBackupModalOpen} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: theme.cardBg }]}>
@@ -836,7 +828,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* Add / Edit Password Modal */}
       <Modal visible={isModalOpen} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: theme.cardBg, maxHeight: '90%' }]}>
@@ -974,7 +965,6 @@ export default function App() {
         </View>
       </Modal>
 
-      {/* Settings Modal (Tabs) */}
       <Modal visible={isSettingsOpen} animationType="slide">
         <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }]}>
           <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
@@ -1134,7 +1124,6 @@ export default function App() {
         </SafeAreaView>
       </Modal>
 
-      {/* Handbuch Modal */}
       <Modal visible={isGuideOpen} animationType="fade">
         <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }]}>
           <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
@@ -1212,7 +1201,6 @@ const styles = StyleSheet.create({
     width: '88%', maxWidth: 380, borderRadius: 20, borderWidth: 1, padding: 24, elevation: 6,
     shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8
   },
-  // Neuer Full-Bleed Panorama-Banner-Header
   bannerHeader: {
     width: '100%',
     height: STATUSBAR_HEIGHT + 86,
