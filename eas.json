@@ -9,11 +9,14 @@
     },
     "preview": {
       "distribution": "internal",
+      "node": "22.11.0",
       "android": {
         "buildType": "apk"
       }
     },
-    "production": {}
+    "production": {
+      "node": "22.11.0"
+    }
   },
   "submit": {
     "production": {}
