@@ -1,3 +1,4 @@
+import 'react-native-get-random-values';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
@@ -17,13 +18,14 @@ import {
   Platform,
   BackHandler,
   Image,
-  Dimensions
+  Dimensions,
+  ActivityIndicator
 } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as FileSystem from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
-import * as Crypto from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { encryptBackupPayload, decryptBackupPayload } from './backupCrypto';
 
 const HEADER_BANNER = require('./header.png');
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -57,6 +59,7 @@ export default function App() {
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState('');
   const [backupActionType, setBackupActionType] = useState(null);
   const [pendingImportUri, setPendingImportUri] = useState(null);
+  const [isBackupProcessing, setIsBackupProcessing] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState('');
@@ -88,22 +91,22 @@ export default function App() {
         setPasswords(JSON.parse(storedPasswords));
       } else {
         const initialDefault = [
-          { 
-            id: '1', 
-            title: 'E-Mail Account', 
-            username: 'max.mustermann@example.com', 
-            password: 'Password123!', 
-            link: 'https://mail.example.com', 
+          {
+            id: '1',
+            title: 'E-Mail Account',
+            username: 'max.mustermann@example.com',
+            password: 'Password123!',
+            link: 'https://mail.example.com',
             lastChanged: '14.11.2026',
             isTrusted: false,
             subTasks: [{ id: 's1', name: 'Wiederherstellungs-PIN', note: '1234' }]
           },
-          { 
-            id: '2', 
-            title: 'Bank-PIN', 
-            username: '123456', 
-            password: '1234', 
-            link: '', 
+          {
+            id: '2',
+            title: 'Bank-PIN',
+            username: '123456',
+            password: '1234',
+            link: '',
             lastChanged: '01.01.2020',
             isTrusted: true,
             subTasks: []
@@ -154,12 +157,15 @@ export default function App() {
       if (isGuideOpen) { setIsGuideOpen(false); return true; }
       if (isSettingsOpen) { setIsSettingsOpen(false); return true; }
       if (isModalOpen) { setIsModalOpen(false); return true; }
-      if (isBackupModalOpen) { setIsBackupModalOpen(false); return true; }
+      if (isBackupModalOpen && !isBackupProcessing) {
+        closeBackupModal();
+        return true;
+      }
       return false;
     };
     const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => backHandler.remove();
-  }, [isGuideOpen, isSettingsOpen, isModalOpen, isBackupModalOpen]);
+  }, [isGuideOpen, isSettingsOpen, isModalOpen, isBackupModalOpen, isBackupProcessing]);
 
   const authenticateWithBiometrics = async (promptMessage = 'Identität bestätigen') => {
     try {
@@ -211,10 +217,20 @@ export default function App() {
     return () => { if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current); };
   }, [isLocked, autoLockMinutes]);
 
+  const closeBackupModal = () => {
+    if (isBackupProcessing) return;
+    setBackupPassword('');
+    setBackupPasswordConfirm('');
+    setPendingImportUri(null);
+    setBackupActionType(null);
+    setIsBackupModalOpen(false);
+  };
+
   const handleStartExport = () => {
     resetInactivityTimer();
     setBackupPassword('');
     setBackupPasswordConfirm('');
+    setPendingImportUri(null);
     setBackupActionType('export');
     setIsBackupModalOpen(true);
   };
@@ -238,13 +254,14 @@ export default function App() {
     }
   };
 
-  const deriveKey = async (password) => {
-    return await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, password);
-  };
-
   const executeEncryptedExport = async () => {
+    if (isBackupProcessing) return;
     if (!backupPassword) {
       Alert.alert('Fehler', 'Bitte gib ein Passwort für das Backup ein.');
+      return;
+    }
+    if (backupPassword.length < 10) {
+      Alert.alert('Hinweis', 'Bitte verwende für verschlüsselte Backups mindestens 10 Zeichen.');
       return;
     }
     if (backupPassword !== backupPasswordConfirm) {
@@ -252,11 +269,15 @@ export default function App() {
       return;
     }
 
+    setIsBackupProcessing(true);
     try {
-      const rawData = JSON.stringify({ passwords, autoLockMinutes, isDarkMode }, null, 2);
-      const keyHash = await deriveKey(backupPassword);
-      const payload = JSON.stringify({ keyHash, data: rawData });
-      const encodedData = btoa(unescape(encodeURIComponent(payload)));
+      const rawData = JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        passwords,
+        autoLockMinutes,
+        isDarkMode
+      });
+      const encryptedContent = await encryptBackupPayload(rawData, backupPassword);
 
       const timestamp = new Date().toISOString().replace(/[:/]/g, '-').slice(0, 19);
       const fileName = `secure_backup_${timestamp}.enc`;
@@ -264,36 +285,47 @@ export default function App() {
       if (Platform.OS === 'android') {
         const permissions = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
         if (permissions.granted) {
-          const uri = await FileSystem.StorageAccessFramework.createFileAsync(permissions.directoryUri, fileName, 'application/json');
-          await FileSystem.writeAsStringAsync(uri, encodedData, { encoding: FileSystem.EncodingType.UTF8 });
+          const uri = await FileSystem.StorageAccessFramework.createFileAsync(
+            permissions.directoryUri,
+            fileName,
+            'application/json'
+          );
+          await FileSystem.writeAsStringAsync(uri, encryptedContent, { encoding: FileSystem.EncodingType.UTF8 });
+          setBackupPassword('');
+          setBackupPasswordConfirm('');
           setIsBackupModalOpen(false);
-          Alert.alert('Erfolg', 'Backup erfolgreich gespeichert.');
+          Alert.alert('Erfolg', 'AES-256-GCM-Backup erfolgreich gespeichert.');
         }
       } else {
         const fileUri = `${FileSystem.documentDirectory}${fileName}`;
-        await FileSystem.writeAsStringAsync(fileUri, encodedData, { encoding: FileSystem.EncodingType.UTF8 });
+        await FileSystem.writeAsStringAsync(fileUri, encryptedContent, { encoding: FileSystem.EncodingType.UTF8 });
+        setBackupPassword('');
+        setBackupPasswordConfirm('');
         setIsBackupModalOpen(false);
-        Alert.alert('Erfolg', `Backup erstellt unter:\n${fileUri}`);
+        Alert.alert('Erfolg', `AES-256-GCM-Backup erstellt unter:\n${fileUri}`);
       }
     } catch (error) {
       Alert.alert('Fehler', 'Export fehlgeschlagen: ' + error.message);
+    } finally {
+      setIsBackupProcessing(false);
     }
   };
 
   const executeEncryptedImport = async () => {
+    if (isBackupProcessing) return;
     if (!backupPassword || !pendingImportUri) {
       Alert.alert('Fehler', 'Bitte gib das Passwort ein.');
       return;
     }
+
+    setIsBackupProcessing(true);
     try {
-      const fileContent = await FileSystem.readAsStringAsync(pendingImportUri);
-      const decodedString = decodeURIComponent(escape(atob(fileContent)));
-      const parsedPayload = JSON.parse(decodedString);
+      const fileContent = await FileSystem.readAsStringAsync(pendingImportUri, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      const decryptedJson = await decryptBackupPayload(fileContent, backupPassword);
+      const parsedData = JSON.parse(decryptedJson);
 
-      const enteredKeyHash = await deriveKey(backupPassword);
-      if (parsedPayload.keyHash !== enteredKeyHash) throw new Error('Falsches Passwort.');
-
-      const parsedData = JSON.parse(parsedPayload.data);
       if (parsedData && Array.isArray(parsedData.passwords)) {
         await savePasswordsToStorage(parsedData.passwords);
         if (parsedData.autoLockMinutes) {
@@ -301,13 +333,18 @@ export default function App() {
           await AsyncStorage.setItem('@autolock_key', parsedData.autoLockMinutes);
         }
         if (typeof parsedData.isDarkMode === 'boolean') setIsDarkMode(parsedData.isDarkMode);
+        setBackupPassword('');
+        setBackupPasswordConfirm('');
+        setPendingImportUri(null);
         setIsBackupModalOpen(false);
-        Alert.alert('Erfolg', 'Backup erfolgreich wiederhergestellt!');
+        Alert.alert('Erfolg', 'Backup erfolgreich entschlüsselt und wiederhergestellt!');
       } else {
         Alert.alert('Fehler', 'Ungültiges Datenformat im Backup.');
       }
     } catch (error) {
-      Alert.alert('Fehler', 'Wiederherstellung fehlgeschlagen. Ist das Passwort korrekt?');
+      Alert.alert('Fehler', 'Wiederherstellung fehlgeschlagen. Passwort oder Datei prüfen.');
+    } finally {
+      setIsBackupProcessing(false);
     }
   };
 
@@ -394,9 +431,9 @@ export default function App() {
     let updatedList = [...passwords];
 
     if (editingId) {
-      updatedList = updatedList.map(item => 
-        item.id === editingId 
-          ? { ...item, title, username, password, link, lastChanged: formattedDate, subTasks, isTrusted } 
+      updatedList = updatedList.map(item =>
+        item.id === editingId
+          ? { ...item, title, username, password, link, lastChanged: formattedDate, subTasks, isTrusted }
           : item
       );
     } else {
@@ -474,9 +511,9 @@ export default function App() {
 
   const getDuplicatePasswords = () => {
     const counts = {};
-    passwords.forEach(p => { 
+    passwords.forEach(p => {
       if (!p.isTrusted) {
-        counts[p.password] = (counts[p.password] || 0) + 1; 
+        counts[p.password] = (counts[p.password] || 0) + 1;
       }
     });
     return Object.keys(counts).filter(pwd => counts[pwd] > 1);
@@ -516,7 +553,7 @@ export default function App() {
   };
 
   const filteredPasswords = passwords.filter(item => {
-    const matchesSearch = 
+    const matchesSearch =
       item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (item.username && item.username.toLowerCase().includes(searchQuery.toLowerCase()));
 
@@ -564,13 +601,12 @@ export default function App() {
   }
 
   return (
-    <View 
+    <View
       style={[styles.container, { backgroundColor: theme.bg }]}
       onTouchStart={resetInactivityTimer}
     >
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      {/* Vollständig sichtbares Header-Banner ohne überlagertes Zahnrad */}
       <View style={styles.bannerWrapper}>
         <Image
           source={HEADER_BANNER}
@@ -579,7 +615,6 @@ export default function App() {
         />
       </View>
 
-      {/* Suchleiste + Einstellungen-Button daneben */}
       <View style={[styles.searchFilterContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
         <View style={styles.searchTopRow}>
           <View style={[styles.searchBarWrapper, { backgroundColor: theme.inputBg, borderColor: theme.border, flex: 1 }]}>
@@ -643,8 +678,8 @@ export default function App() {
           const hasIssues = weak || old || isDuplicate;
 
           return (
-            <TouchableOpacity 
-              activeOpacity={0.9} 
+            <TouchableOpacity
+              activeOpacity={0.9}
               onPress={() => toggleExpand(item.id)}
               style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.border }]}
             >
@@ -654,7 +689,7 @@ export default function App() {
                 <View style={styles.cardHeader}>
                   <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 8 }}>
                     <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
-                    
+
                     <View style={styles.warningColumn}>
                       {item.isTrusted ? (
                         <View style={[styles.warningBadge, { backgroundColor: '#DBEAFE' }]}>
@@ -730,8 +765,8 @@ export default function App() {
                         </Text>
                       </View>
                       <View style={{ flexDirection: 'row', gap: 6 }}>
-                        <TouchableOpacity 
-                          style={[styles.miniBtn, { backgroundColor: theme.primaryLight }]} 
+                        <TouchableOpacity
+                          style={[styles.miniBtn, { backgroundColor: theme.primaryLight }]}
                           onPress={() => setShowPasswordId(showPasswordId === item.id ? null : item.id)}
                         >
                           <Text style={[styles.miniBtnText, { color: theme.primary }]}>
@@ -757,15 +792,15 @@ export default function App() {
                     )}
 
                     <View style={styles.expandedActionsRow}>
-                      <TouchableOpacity 
-                        onPress={() => handleOpenEditModal(item)} 
+                      <TouchableOpacity
+                        onPress={() => handleOpenEditModal(item)}
                         style={[styles.expandedActionBtn, { backgroundColor: theme.primaryLight }]}
                       >
                         <Text style={{ fontSize: 13, fontWeight: 'bold', color: theme.primary }}>✏️ Bearbeiten</Text>
                       </TouchableOpacity>
 
-                      <TouchableOpacity 
-                        onPress={() => handleDeletePassword(item.id)} 
+                      <TouchableOpacity
+                        onPress={() => handleDeletePassword(item.id)}
                         style={[styles.expandedActionBtn, { backgroundColor: theme.dangerBg }]}
                       >
                         <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#EF4444' }}>🗑️ Löschen</Text>
@@ -793,11 +828,11 @@ export default function App() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: theme.cardBg }]}>
             <Text style={[styles.modalTitle, { color: theme.text }]}>
-              {backupActionType === 'export' ? 'Backup verschlüsseln' : 'Backup entschlüsseln'}
+              {backupActionType === 'export' ? 'Backup verschlüsseln (AES-256-GCM)' : 'Backup entschlüsseln (AES-256-GCM)'}
             </Text>
             <Text style={[styles.subtextCustom, { color: theme.subtext, marginBottom: 16, fontSize: 13 }]}>
-              {backupActionType === 'export' 
-                ? 'Gib ein sicheres Passwort ein und bestätige es, um die Backup-Datei zu schützen.' 
+              {backupActionType === 'export'
+                ? 'Gib ein sicheres Passwort (mind. 10 Zeichen) ein und bestätige es, um das Backup mit PBKDF2 + AES-256-GCM zu schützen.'
                 : 'Gib das Passwort ein, mit dem dieses Backup verschlüsselt wurde.'}
             </Text>
 
@@ -805,6 +840,7 @@ export default function App() {
               placeholder={backupActionType === 'export' ? 'Backup-Passwort vergeben' : 'Backup-Passwort'}
               placeholderTextColor={theme.subtext}
               secureTextEntry
+              editable={!isBackupProcessing}
               style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
               value={backupPassword}
               onChangeText={setBackupPassword}
@@ -816,6 +852,7 @@ export default function App() {
                 placeholder="Passwort wiederholen"
                 placeholderTextColor={theme.subtext}
                 secureTextEntry
+                editable={!isBackupProcessing}
                 style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
                 value={backupPasswordConfirm}
                 onChangeText={setBackupPasswordConfirm}
@@ -823,12 +860,31 @@ export default function App() {
               />
             )}
 
+            {isBackupProcessing && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                <ActivityIndicator size="small" color={theme.primary} />
+                <Text style={{ color: theme.subtext, fontSize: 13 }}>
+                  {backupActionType === 'export' ? 'Schlüssel wird abgeleitet & verschlüsselt...' : 'Backup wird entschlüsselt & geprüft...'}
+                </Text>
+              </View>
+            )}
+
             <View style={styles.modalActions}>
-              <TouchableOpacity style={[styles.btn, { backgroundColor: theme.border }]} onPress={() => setIsBackupModalOpen(false)}>
+              <TouchableOpacity
+                style={[styles.btn, { backgroundColor: theme.border, opacity: isBackupProcessing ? 0.6 : 1 }]}
+                onPress={closeBackupModal}
+                disabled={isBackupProcessing}
+              >
                 <Text style={[styles.btnText, { color: theme.text }]}>Abbrechen</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.btn, { backgroundColor: theme.primary }]} onPress={backupActionType === 'export' ? executeEncryptedExport : executeEncryptedImport}>
-                <Text style={[styles.btnText, { color: '#FFF' }]}>{backupActionType === 'export' ? 'Exportieren' : 'Wiederherstellen'}</Text>
+              <TouchableOpacity
+                style={[styles.btn, { backgroundColor: theme.primary, opacity: isBackupProcessing ? 0.6 : 1 }]}
+                onPress={backupActionType === 'export' ? executeEncryptedExport : executeEncryptedImport}
+                disabled={isBackupProcessing}
+              >
+                <Text style={[styles.btnText, { color: '#FFF' }]}>
+                  {backupActionType === 'export' ? 'Exportieren' : 'Wiederherstellen'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1123,7 +1179,7 @@ export default function App() {
                   <Text style={[styles.devTitle, { color: theme.text }]}>Entwicklerinformationen</Text>
                   <Text style={[styles.devText, { color: theme.subtext }]}>Entwickler: Özgür Cetin</Text>
                   <Text style={[styles.devText, { color: theme.subtext }]}>E-Mail: ozgur.cetin@web.de</Text>
-                  <Text style={[styles.devText, { color: theme.subtext }]}>Version: 4.8.0 (Backup-Passwort-Bestätigung)</Text>
+                  <Text style={[styles.devText, { color: theme.subtext }]}>Version: 4.9.0 (PBKDF2 + AES-256-GCM Backups)</Text>
                 </View>
               </View>
             )}
@@ -1167,7 +1223,7 @@ export default function App() {
               Über das Zahnrad-Symbol oben rechts gelangst du in die Einstellungen, die in drei Bereiche unterteilt sind:{'\n\n'}
               • Sicherheit & Audit:{'\n'}
                 - Auto-Lock: Bestimme hier, nach wie vielen Minuten Inaktivität der Tresor automatisch gesperrt werden soll.{'\n'}
-                - Verschlüsselte Backups: Du kannst deinen gesamten Tresor exportieren und mit einem eigenen Passwort (inkl. Pflicht-Bestätigung zur Vermeidung von Tippfehlern) schützen oder bestehende Backups wieder importieren.{'\n'}
+                - Verschlüsselte Backups: Du kannst deinen gesamten Tresor exportieren und mit einem eigenen Passwort per PBKDF2-HMAC-SHA256 und AES-256-GCM schützen oder bestehende Backups wieder importieren.{'\n'}
                 - Passwort-Sicherheits-Check: Zeigt dir sofort an, ob du schwache Passwörter (unter 8 Zeichen), doppelt verwendete Passwörter oder veraltete Einträge (älter als 1 Jahr) im System hast. Ein Klick darauf filtert die Liste direkt entsprechend.{'\n'}
               • Generator: Passe die Standard-Einstellungen für den Passwort-Generator an (Länge, Sonderzeichen, Zahlen, Großbuchstaben).{'\n'}
               • Allgemein:{'\n'}
@@ -1178,7 +1234,7 @@ export default function App() {
             <Text style={[styles.guideHeading, { color: theme.primary }]}>4. Sicherheit & Datenschutz</Text>
             <Text style={[styles.guideText, { color: theme.subtext }]}>
               • Biometrischer Schutz: Die App schützt deine sensiblen Daten beim Start und vor dem Aufklappen per Biometrie (Face ID / Fingerabdruck).{'\n'}
-              • Lokale Speicherung: Alle Daten werden ausschließlich verschlüsselt auf deinem eigenen Gerät bzw. in deinen lokalen Backups gespeichert – es gibt keine Cloud-Anbindung, die deine Daten gefährden könnte.
+              • Lokale Speicherung: Alle Daten werden lokal auf deinem Gerät gespeichert; Backups werden vor dem Schreiben mit AES-256-GCM authentifiziert verschlüsselt.
             </Text>
             <View style={{ height: 30 }} />
           </ScrollView>

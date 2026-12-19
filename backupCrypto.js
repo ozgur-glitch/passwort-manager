@@ -1,0 +1,64 @@
+import 'react-native-get-random-values';
+import * as Crypto from 'expo-crypto';
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { gcm } from '@noble/ciphers/aes.js';
+import { bytesToHex, hexToBytes, utf8ToBytes, bytesToUtf8 } from '@noble/ciphers/utils.js';
+
+const PBKDF2_ITERATIONS = 250000;
+const KEY_LENGTH_BYTES = 32; // AES-256
+const SALT_LENGTH_BYTES = 16;
+const IV_LENGTH_BYTES = 12;
+
+export async function encryptBackupPayload(plaintextString, password) {
+  const saltBytes = await Crypto.getRandomBytesAsync(SALT_LENGTH_BYTES);
+  const ivBytes = await Crypto.getRandomBytesAsync(IV_LENGTH_BYTES);
+
+  const keyBytes = pbkdf2(sha256, utf8ToBytes(password), saltBytes, {
+    c: PBKDF2_ITERATIONS,
+    dkLen: KEY_LENGTH_BYTES,
+  });
+
+  try {
+    const cipher = gcm(keyBytes, ivBytes);
+    const ciphertextBytes = cipher.encrypt(utf8ToBytes(plaintextString));
+
+    return JSON.stringify({
+      version: 2,
+      kdf: 'PBKDF2-HMAC-SHA256',
+      cipher: 'AES-256-GCM',
+      iterations: PBKDF2_ITERATIONS,
+      salt: bytesToHex(saltBytes),
+      iv: bytesToHex(ivBytes),
+      ciphertext: bytesToHex(ciphertextBytes),
+    });
+  } finally {
+    keyBytes.fill(0);
+  }
+}
+
+export async function decryptBackupPayload(fileContent, password) {
+  const envelope = JSON.parse(fileContent);
+
+  if (envelope.version !== 2 || envelope.cipher !== 'AES-256-GCM') {
+    throw new Error('Nicht unterstütztes Backup-Format.');
+  }
+
+  const saltBytes = hexToBytes(envelope.salt);
+  const ivBytes = hexToBytes(envelope.iv);
+  const ciphertextBytes = hexToBytes(envelope.ciphertext);
+  const iterations = Number(envelope.iterations) || PBKDF2_ITERATIONS;
+
+  const keyBytes = pbkdf2(sha256, utf8ToBytes(password), saltBytes, {
+    c: iterations,
+    dkLen: KEY_LENGTH_BYTES,
+  });
+
+  try {
+    const cipher = gcm(keyBytes, ivBytes);
+    const plaintextBytes = cipher.decrypt(ciphertextBytes);
+    return bytesToUtf8(plaintextBytes);
+  } finally {
+    keyBytes.fill(0);
+  }
+}
