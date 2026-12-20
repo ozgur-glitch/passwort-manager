@@ -13,7 +13,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'yarn'
       - run: yarn install --mode=skip-build || yarn install --ignore-engines
       - run: |
           git config user.name "github-actions[bot]"
