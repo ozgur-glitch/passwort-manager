@@ -24,16 +24,39 @@ import {
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as FileSystem from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { encryptBackupPayload, decryptBackupPayload } from './backupCrypto';
+import {
+  encryptBackupPayload,
+  decryptBackupPayload,
+  encryptWithMasterKey,
+  decryptWithMasterKey,
+  createPinVerifier,
+  verifyPinVerifier
+} from './backupCrypto';
 
 const HEADER_BANNER = require('./header.png');
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+const SECURE_MASTER_KEY_ALIAS = 'vault_master_key_v1';
+const SECURE_PIN_ALIAS = 'vault_pin_verifier_v1';
+const STORAGE_PASSWORDS_ENC_KEY = '@passwords_enc_v1';
+const STORAGE_PASSWORDS_LEGACY_KEY = '@passwords_key';
 
 export default function App() {
   const [isLocked, setIsLocked] = useState(true);
   const [autoLockMinutes, setAutoLockMinutes] = useState('5');
   const inactivityTimerRef = useRef(null);
+
+  const [masterKeyHex, setMasterKeyHex] = useState(null);
+  const [hasPinConfigured, setHasPinConfigured] = useState(false);
+  const [pinModalVisible, setPinModalVisible] = useState(false);
+  const [pinModalMode, setPinModalMode] = useState('verify'); // 'setup' | 'verify'
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirmInput, setPinConfirmInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const pinResolverRef = useRef(null);
 
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [passwords, setPasswords] = useState([]);
@@ -77,18 +100,146 @@ export default function App() {
 
   const theme = isDarkMode ? darkTheme : lightTheme;
 
-  useEffect(() => {
-    loadStoredData();
-  }, []);
+  const getOrCreateMasterKey = async () => {
+    const existing = await SecureStore.getItemAsync(SECURE_MASTER_KEY_ALIAS);
+    if (existing && existing.length === 64) {
+      return existing;
+    }
+    const randomBytes = await Crypto.getRandomBytesAsync(32);
+    const hex = Array.from(randomBytes)
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+    await SecureStore.setItemAsync(SECURE_MASTER_KEY_ALIAS, hex, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY
+    });
+    return hex;
+  };
+
+  const requestPinAuth = (mode = 'verify') => {
+    return new Promise((resolve) => {
+      pinResolverRef.current = resolve;
+      setPinModalMode(mode);
+      setPinInput('');
+      setPinConfirmInput('');
+      setPinError('');
+      setPinModalVisible(true);
+    });
+  };
+
+  const cancelPinAuth = () => {
+    setPinModalVisible(false);
+    setPinInput('');
+    setPinConfirmInput('');
+    setPinError('');
+    const resolver = pinResolverRef.current;
+    pinResolverRef.current = null;
+    if (resolver) resolver(false);
+  };
+
+  const submitPinAuth = async () => {
+    const cleanPin = pinInput.trim();
+    if (cleanPin.length < 4) {
+      setPinError('Bitte gib eine PIN mit mindestens 4 Zeichen ein.');
+      return;
+    }
+
+    try {
+      if (pinModalMode === 'setup') {
+        if (cleanPin !== pinConfirmInput.trim()) {
+          setPinError('Die PINs stimmen nicht überein.');
+          return;
+        }
+        const verifier = await createPinVerifier(cleanPin);
+        await SecureStore.setItemAsync(SECURE_PIN_ALIAS, verifier, {
+          keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY
+        });
+        setHasPinConfigured(true);
+        setPinModalVisible(false);
+        setPinInput('');
+        setPinConfirmInput('');
+        setPinError('');
+        const resolver = pinResolverRef.current;
+        pinResolverRef.current = null;
+        if (resolver) resolver(true);
+        return;
+      }
+
+      const storedVerifier = await SecureStore.getItemAsync(SECURE_PIN_ALIAS);
+      if (!storedVerifier) {
+        setPinModalMode('setup');
+        setPinError('Noch keine App-PIN eingerichtet. Bitte lege jetzt eine fest.');
+        return;
+      }
+
+      const valid = verifyPinVerifier(cleanPin, storedVerifier);
+      if (!valid) {
+        setPinError('Falsche App-PIN.');
+        return;
+      }
+
+      setPinModalVisible(false);
+      setPinInput('');
+      setPinConfirmInput('');
+      setPinError('');
+      const resolver = pinResolverRef.current;
+      pinResolverRef.current = null;
+      if (resolver) resolver(true);
+    } catch (e) {
+      setPinError('PIN-Prüfung fehlgeschlagen.');
+    }
+  };
+
+  const authenticateWithBiometrics = async (promptMessage = 'Identität bestätigen') => {
+    try {
+      const storedVerifier = await SecureStore.getItemAsync(SECURE_PIN_ALIAS);
+      const pinExists = !!storedVerifier;
+      setHasPinConfigured(pinExists);
+
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+
+      if (hasHardware && isEnrolled) {
+        const result = await LocalAuthentication.authenticateAsync({
+          promptMessage,
+          fallbackLabel: pinExists ? 'App-PIN verwenden' : 'Abbrechen',
+          disableDeviceFallback: false,
+        });
+        if (result.success) return true;
+        if (!pinExists) return false;
+        return await requestPinAuth('verify');
+      }
+
+      // Kein stilles Öffnen ohne Biometrie: immer App-PIN verlangen/einrichten
+      return await requestPinAuth(pinExists ? 'verify' : 'setup');
+    } catch (error) {
+      return false;
+    }
+  };
 
   const loadStoredData = async () => {
     try {
-      const storedPasswords = await AsyncStorage.getItem('@passwords_key');
+      const keyHex = await getOrCreateMasterKey();
+      setMasterKeyHex(keyHex);
+
+      const storedVerifier = await SecureStore.getItemAsync(SECURE_PIN_ALIAS);
+      setHasPinConfigured(!!storedVerifier);
+
+      const storedEncPasswords = await AsyncStorage.getItem(STORAGE_PASSWORDS_ENC_KEY);
+      const storedLegacyPasswords = await AsyncStorage.getItem(STORAGE_PASSWORDS_LEGACY_KEY);
       const storedAutoLock = await AsyncStorage.getItem('@autolock_key');
       const storedDarkMode = await AsyncStorage.getItem('@darkmode_key');
 
-      if (storedPasswords) {
-        setPasswords(JSON.parse(storedPasswords));
+      if (storedEncPasswords) {
+        const decryptedJson = await decryptWithMasterKey(storedEncPasswords, keyHex);
+        const parsed = JSON.parse(decryptedJson);
+        if (Array.isArray(parsed)) setPasswords(parsed);
+      } else if (storedLegacyPasswords) {
+        // Einmalige Migration von unverschlüsseltem AsyncStorage auf AES-256-GCM
+        const legacyList = JSON.parse(storedLegacyPasswords);
+        setPasswords(legacyList);
+        const encrypted = await encryptWithMasterKey(JSON.stringify(legacyList), keyHex);
+        await AsyncStorage.setItem(STORAGE_PASSWORDS_ENC_KEY, encrypted);
+        await AsyncStorage.removeItem(STORAGE_PASSWORDS_LEGACY_KEY);
       } else {
         const initialDefault = [
           {
@@ -113,7 +264,8 @@ export default function App() {
           }
         ];
         setPasswords(initialDefault);
-        await AsyncStorage.setItem('@passwords_key', JSON.stringify(initialDefault));
+        const encrypted = await encryptWithMasterKey(JSON.stringify(initialDefault), keyHex);
+        await AsyncStorage.setItem(STORAGE_PASSWORDS_ENC_KEY, encrypted);
       }
 
       if (storedAutoLock !== null && storedAutoLock !== undefined) {
@@ -127,15 +279,36 @@ export default function App() {
       }
     } catch (error) {
       console.error('Fehler beim Laden der Daten:', error);
+      Alert.alert('Fehler', 'Tresor konnte nicht entschlüsselt werden.');
     }
   };
+
+  useEffect(() => {
+    (async () => {
+      await loadStoredData();
+      const success = await authenticateWithBiometrics('Tresor entsperren');
+      if (success) setIsLocked(false);
+    })();
+  }, []);
 
   const savePasswordsToStorage = async (newPasswords) => {
     try {
       setPasswords(newPasswords);
-      await AsyncStorage.setItem('@passwords_key', JSON.stringify(newPasswords));
+      const keyHex = masterKeyHex || (await getOrCreateMasterKey());
+      if (!masterKeyHex) setMasterKeyHex(keyHex);
+      const encrypted = await encryptWithMasterKey(JSON.stringify(newPasswords), keyHex);
+      await AsyncStorage.setItem(STORAGE_PASSWORDS_ENC_KEY, encrypted);
+      await AsyncStorage.removeItem(STORAGE_PASSWORDS_LEGACY_KEY);
     } catch (error) {
       console.error('Fehler beim Speichern der Passwörter:', error);
+      Alert.alert('Fehler', 'Verschlüsseltes Speichern fehlgeschlagen.');
+    }
+  };
+
+  const handleResetAppPin = async () => {
+    const ok = await requestPinAuth('setup');
+    if (ok) {
+      Alert.alert('Erfolg', 'Neue App-PIN wurde gespeichert.');
     }
   };
 
@@ -154,6 +327,7 @@ export default function App() {
 
   useEffect(() => {
     const backAction = () => {
+      if (pinModalVisible) { cancelPinAuth(); return true; }
       if (isGuideOpen) { setIsGuideOpen(false); return true; }
       if (isSettingsOpen) { setIsSettingsOpen(false); return true; }
       if (isModalOpen) { setIsModalOpen(false); return true; }
@@ -165,30 +339,7 @@ export default function App() {
     };
     const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => backHandler.remove();
-  }, [isGuideOpen, isSettingsOpen, isModalOpen, isBackupModalOpen, isBackupProcessing]);
-
-  const authenticateWithBiometrics = async (promptMessage = 'Identität bestätigen') => {
-    try {
-      const hasHardware = await LocalAuthentication.hasHardwareAsync();
-      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-      if (!hasHardware || !isEnrolled) return true;
-
-      const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: promptMessage,
-        fallbackLabel: 'PIN verwenden',
-      });
-      return result.success;
-    } catch (error) {
-      return false;
-    }
-  };
-
-  useEffect(() => {
-    (async () => {
-      const success = await authenticateWithBiometrics('Tresor entsperren');
-      if (success) setIsLocked(false);
-    })();
-  }, []);
+  }, [pinModalVisible, isGuideOpen, isSettingsOpen, isModalOpen, isBackupModalOpen, isBackupProcessing]);
 
   const toggleExpand = async (id) => {
     resetInactivityTimer();
@@ -197,7 +348,7 @@ export default function App() {
     if (!isCurrentlyExpanded) {
       const success = await authenticateWithBiometrics('Identität bestätigen, um Eintrag aufzuklappen');
       if (!success) {
-        Alert.alert('Abgebrochen', 'Biometrische Authentifizierung erforderlich.');
+        Alert.alert('Abgebrochen', 'Authentifizierung erforderlich.');
         return;
       }
     }
@@ -291,17 +442,13 @@ export default function App() {
             'application/json'
           );
           await FileSystem.writeAsStringAsync(uri, encryptedContent, { encoding: FileSystem.EncodingType.UTF8 });
-          setBackupPassword('');
-          setBackupPasswordConfirm('');
-          setIsBackupModalOpen(false);
+          closeBackupModal();
           Alert.alert('Erfolg', 'AES-256-GCM-Backup erfolgreich gespeichert.');
         }
       } else {
         const fileUri = `${FileSystem.documentDirectory}${fileName}`;
         await FileSystem.writeAsStringAsync(fileUri, encryptedContent, { encoding: FileSystem.EncodingType.UTF8 });
-        setBackupPassword('');
-        setBackupPasswordConfirm('');
-        setIsBackupModalOpen(false);
+        closeBackupModal();
         Alert.alert('Erfolg', `AES-256-GCM-Backup erstellt unter:\n${fileUri}`);
       }
     } catch (error) {
@@ -333,10 +480,7 @@ export default function App() {
           await AsyncStorage.setItem('@autolock_key', parsedData.autoLockMinutes);
         }
         if (typeof parsedData.isDarkMode === 'boolean') setIsDarkMode(parsedData.isDarkMode);
-        setBackupPassword('');
-        setBackupPasswordConfirm('');
-        setPendingImportUri(null);
-        setIsBackupModalOpen(false);
+        closeBackupModal();
         Alert.alert('Erfolg', 'Backup erfolgreich entschlüsselt und wiederhergestellt!');
       } else {
         Alert.alert('Fehler', 'Ungültiges Datenformat im Backup.');
@@ -579,23 +723,82 @@ export default function App() {
 
   const strengthInfo = calculatePasswordStrength(password);
 
+  const renderPinModal = () => (
+    <Modal visible={pinModalVisible} animationType="fade" transparent={true}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.modalContent, { backgroundColor: theme.cardBg }]}>
+          <Text style={[styles.modalTitle, { color: theme.text }]}>
+            {pinModalMode === 'setup' ? 'App-PIN festlegen' : 'App-PIN eingeben'}
+          </Text>
+          <Text style={[styles.subtextCustom, { color: theme.subtext, marginBottom: 14, fontSize: 13 }]}>
+            {pinModalMode === 'setup'
+              ? 'Keine Biometrie verfügbar/aktiv. Lege eine App-PIN (mind. 4 Zeichen) als Fallback fest.'
+              : 'Bestätige deinen Zugriff mit deiner App-PIN.'}
+          </Text>
+
+          <TextInput
+            placeholder="App-PIN"
+            placeholderTextColor={theme.subtext}
+            secureTextEntry
+            keyboardType="numeric"
+            style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+            value={pinInput}
+            onChangeText={(t) => { setPinInput(t); setPinError(''); }}
+          />
+
+          {pinModalMode === 'setup' && (
+            <TextInput
+              placeholder="App-PIN wiederholen"
+              placeholderTextColor={theme.subtext}
+              secureTextEntry
+              keyboardType="numeric"
+              style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+              value={pinConfirmInput}
+              onChangeText={(t) => { setPinConfirmInput(t); setPinError(''); }}
+            />
+          )}
+
+          {pinError ? (
+            <Text style={{ color: '#EF4444', fontSize: 12, fontWeight: 'bold', marginBottom: 10 }}>
+              {pinError}
+            </Text>
+          ) : null}
+
+          <View style={styles.modalActions}>
+            <TouchableOpacity style={[styles.btn, { backgroundColor: theme.border }]} onPress={cancelPinAuth}>
+              <Text style={[styles.btnText, { color: theme.text }]}>Abbrechen</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.btn, { backgroundColor: theme.primary }]} onPress={submitPinAuth}>
+              <Text style={[styles.btnText, { color: '#FFF' }]}>
+                {pinModalMode === 'setup' ? 'PIN speichern' : 'Bestätigen'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
   if (isLocked) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
         <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
         <View style={[styles.lockCard, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
           <Text style={{ fontSize: 40, textAlign: 'center', marginBottom: 12 }}>🛡️</Text>
-          <Text style={[styles.modalTitle, { textAlign: 'center', color: theme.text }]}>Biometrisch geschützt</Text>
+          <Text style={[styles.modalTitle, { textAlign: 'center', color: theme.text }]}>Tresor gesperrt</Text>
           <Text style={[styles.subtextCustom, { color: theme.subtext, textAlign: 'center', marginBottom: 24, lineHeight: 20 }]}>
-            Bitte authentifiziere dich per Gesichtserkennung oder Fingerabdruck, um den Tresor zu öffnen.
+            {hasPinConfigured
+              ? 'Authentifiziere dich per Biometrie oder App-PIN, um den Tresor zu öffnen.'
+              : 'Bitte authentifiziere dich oder richte zuerst eine App-PIN als Fallback ein.'}
           </Text>
           <TouchableOpacity
             style={[styles.btnFull, { backgroundColor: theme.primary }]}
             onPress={() => authenticateWithBiometrics('Tresor entsperren').then(succ => succ && setIsLocked(false))}
           >
-            <Text style={{ color: '#FFF', fontWeight: 'bold', fontSize: 16 }}>Mit Biometrie entsperren</Text>
+            <Text style={{ color: '#FFF', fontWeight: 'bold', fontSize: 16 }}>Tresor entsperren</Text>
           </TouchableOpacity>
         </View>
+        {renderPinModal()}
       </SafeAreaView>
     );
   }
@@ -823,6 +1026,8 @@ export default function App() {
       >
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
+
+      {renderPinModal()}
 
       <Modal visible={isBackupModalOpen} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
@@ -1068,6 +1273,16 @@ export default function App() {
                   />
                 </View>
 
+                <TouchableOpacity style={[styles.settingRow, { borderBottomColor: theme.border }]} onPress={handleResetAppPin}>
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={[styles.settingText, { color: theme.text }]}>
+                      {hasPinConfigured ? 'App-PIN ändern' : 'App-PIN festlegen'}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.subtext, marginTop: 2 }}>Fallback, wenn keine Biometrie verfügbar ist</Text>
+                  </View>
+                  <Text style={{ color: theme.subtext }}>›</Text>
+                </TouchableOpacity>
+
                 <Text style={[styles.sectionHeader, { color: theme.primary }]}>💾 Verschlüsselte Backups</Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 6, marginBottom: 16 }}>
                   <TouchableOpacity style={[styles.backupBtn, { backgroundColor: theme.primary, flex: 1 }]} onPress={handleStartExport}>
@@ -1179,7 +1394,7 @@ export default function App() {
                   <Text style={[styles.devTitle, { color: theme.text }]}>Entwicklerinformationen</Text>
                   <Text style={[styles.devText, { color: theme.subtext }]}>Entwickler: Özgür Cetin</Text>
                   <Text style={[styles.devText, { color: theme.subtext }]}>E-Mail: ozgur.cetin@web.de</Text>
-                  <Text style={[styles.devText, { color: theme.subtext }]}>Version: 4.9.0 (PBKDF2 + AES-256-GCM Backups)</Text>
+                  <Text style={[styles.devText, { color: theme.subtext }]}>Version: 5.0.0 (SecureStore + AES-256-GCM Tresor & PIN-Fallback)</Text>
                 </View>
               </View>
             )}
@@ -1201,40 +1416,9 @@ export default function App() {
           <ScrollView style={{ padding: 16 }}>
             <Text style={[styles.guideHeading, { color: theme.primary }]}>1. Die Hauptansicht & Tresor-Sicherheit</Text>
             <Text style={[styles.guideText, { color: theme.subtext }]}>
-              • Tresor-Sicherheit (Health Score): Ganz oben in der Liste siehst du einen Indikator für die Sicherheit deines Tresors. Dieser berechnet sich aus dem Zustand deiner gespeicherten Passwörter. Je grüner und höher der Prozentwert, desto sicherer ist dein Tresor. Bei roten Warnungen solltest du die betroffenen Einträge überprüfen.{'\n'}
-              • Einträge aufklappen: Tippe auf einen beliebigen Listeneintrag, um die Details (Benutzername, Website, Datum, Passwort) anzuzeigen. Hinweis: Aus Sicherheitsgründen ist hierfür je nach Geräteeinstellung eine biometrische Bestätigung (Fingerabdruck oder Gesichtserkennung) erforderlich.{'\n'}
-              • Aktionen in den Details:{'\n'}
-                - Kopieren: Kopiert den jeweiligen Wert (z. B. das Passwort oder den Benutzernamen) direkt in die Zwischenablage.{'\n'}
-                - Anzeigen/Verbergen: Blendet das echte Passwort als Klartext ein oder aus.{'\n'}
-                - Öffnen: Öffnet hinterlegte Web-Links direkt im Browser.{'\n'}
-                - Bearbeiten / Löschen: Ermöglicht das Ändern oder Entfernen des Eintrags.
-            </Text>
-
-            <Text style={[styles.guideHeading, { color: theme.primary }]}>2. Einträge hinzufügen & verwalten</Text>
-            <Text style={[styles.guideText, { color: theme.subtext }]}>
-              • Neuen Eintrag erstellen: Über den blauen Plus-Button (+) unten rechts öffnest du das Eingabeformular.{'\n'}
-              • Passwort-Generator: Nutze den Button „Generieren“ im Formular, um direkt ein sicheres, zufälliges Passwort mit frei wählbaren Kriterien zu erstellen.{'\n'}
-              • Sicherheits-Ausnahme („Als sicher markieren“): Wenn du bestimmte Einträge (wie z. B. eine kurze Bank-PIN) bewusst kurz hältst und keine Warnungen dazu erhalten möchtest, aktiviere diesen Schalter. Der Eintrag wird dann bei Sicherheitsprüfungen ignoriert.{'\n'}
-              • Unteraufgaben / Zusatzfelder: Du kannst einem Eintrag beliebig viele Unterpunkte hinzufügen (z. B. für Sicherheitsfragen, PINs oder Backup-Codes).
-            </Text>
-
-            <Text style={[styles.guideHeading, { color: theme.primary }]}>3. Einstellungen & Sicherheits-Audit</Text>
-            <Text style={[styles.guideText, { color: theme.subtext }]}>
-              Über das Zahnrad-Symbol oben rechts gelangst du in die Einstellungen, die in drei Bereiche unterteilt sind:{'\n\n'}
-              • Sicherheit & Audit:{'\n'}
-                - Auto-Lock: Bestimme hier, nach wie vielen Minuten Inaktivität der Tresor automatisch gesperrt werden soll.{'\n'}
-                - Verschlüsselte Backups: Du kannst deinen gesamten Tresor exportieren und mit einem eigenen Passwort per PBKDF2-HMAC-SHA256 und AES-256-GCM schützen oder bestehende Backups wieder importieren.{'\n'}
-                - Passwort-Sicherheits-Check: Zeigt dir sofort an, ob du schwache Passwörter (unter 8 Zeichen), doppelt verwendete Passwörter oder veraltete Einträge (älter als 1 Jahr) im System hast. Ein Klick darauf filtert die Liste direkt entsprechend.{'\n'}
-              • Generator: Passe die Standard-Einstellungen für den Passwort-Generator an (Länge, Sonderzeichen, Zahlen, Großbuchstaben).{'\n'}
-              • Allgemein:{'\n'}
-                - Dunkelmodus (Dark Mode): Schalte zwischen hellem und dunklem Design um.{'\n'}
-                - Benutzerhandbuch: Öffnet jederzeit diesen Hilfetext.
-            </Text>
-
-            <Text style={[styles.guideHeading, { color: theme.primary }]}>4. Sicherheit & Datenschutz</Text>
-            <Text style={[styles.guideText, { color: theme.subtext }]}>
-              • Biometrischer Schutz: Die App schützt deine sensiblen Daten beim Start und vor dem Aufklappen per Biometrie (Face ID / Fingerabdruck).{'\n'}
-              • Lokale Speicherung: Alle Daten werden lokal auf deinem Gerät gespeichert; Backups werden vor dem Schreiben mit AES-256-GCM authentifiziert verschlüsselt.
+              • Tresor-Sicherheit (Health Score): Zeigt den Sicherheitszustand deiner Einträge.{'\n'}
+              • Biometrie & App-PIN: Ohne Biometrie öffnet sich der Tresor nicht still, sondern verlangt eine App-PIN (beim ersten Start festlegbar).{'\n'}
+              • Lokale Verschlüsselung: Der Master-Key liegt im SecureStore, die Tresor-Einträge werden mit AES-256-GCM verschlüsselt gespeichert.
             </Text>
             <View style={{ height: 30 }} />
           </ScrollView>
