@@ -915,8 +915,776 @@ export default function App() {
         </View>
       )}
 
-      {/* Rest der UI unverändert */}
-      ...
+      <View style={[styles.searchFilterContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
+        <View style={styles.searchTopRow}>
+          <View style={[styles.searchBarWrapper, { backgroundColor: theme.inputBg, borderColor: theme.border, flex: 1 }]}>
+            <TextInput
+              placeholder="🔍 Suchen..."
+              placeholderTextColor={theme.subtext}
+              style={[styles.searchInput, { color: theme.text }]}
+              value={searchQuery}
+              onChangeText={(text) => { resetInactivityTimer(); setSearchQuery(text); }}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchBtn}>
+                <Text style={{ color: theme.subtext, fontSize: 14, fontWeight: 'bold' }}>✕</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <TouchableOpacity
+            onPress={() => { resetInactivityTimer(); setIsSettingsOpen(true); }}
+            style={[styles.settingsInlineBtn, { backgroundColor: theme.inputBg, borderColor: theme.border }]}
+            accessibilityLabel="Einstellungen öffnen"
+          >
+            <Text style={{ fontSize: 19 }}>⚙️</Text>
+          </TouchableOpacity>
+        </View>
+
+        {activeAuditFilter && (
+          <View style={styles.filterBanner}>
+            <Text style={styles.filterBannerText}>Filter: {getFilterBannerText()}</Text>
+            <TouchableOpacity onPress={() => setActiveAuditFilter(null)}>
+              <Text style={{ color: theme.primary, fontWeight: 'bold', fontSize: 12 }}>Filter zurücksetzen ✖</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      <View style={[styles.healthBanner, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
+        <View style={styles.healthBannerLeft}>
+          <Text style={{ fontSize: 24, marginRight: 10 }}>🛡️</Text>
+          <View>
+            <Text style={[styles.healthBannerTitle, { color: theme.text }]}>Tresor-Sicherheit</Text>
+            <Text style={[styles.healthBannerSub, { color: theme.subtext }]}>
+              {healthScore >= 80 ? 'Hervorragender Schutz' : healthScore >= 50 ? 'Verbesserungswürdig' : 'Kritische Risiken vorhanden'}
+            </Text>
+          </View>
+        </View>
+        <View style={[styles.healthScoreBadge, { backgroundColor: getHealthColor(healthScore) + '20', borderColor: getHealthColor(healthScore) }]}>
+          <Text style={[styles.healthScoreText, { color: getHealthColor(healthScore) }]}>{healthScore}%</Text>
+        </View>
+      </View>
+
+      <FlatList
+        data={filteredPasswords}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={{ padding: 16 }}
+        renderItem={({ item }) => {
+          const weak = !item.isTrusted && isPasswordWeak(item);
+          const old = !item.isTrusted && isPasswordOlderThanOneYear(item);
+          const isDuplicate = !item.isTrusted && duplicateList.includes(item.password);
+          const isExpanded = !!expandedIds[item.id];
+          const hasIssues = weak || old || isDuplicate;
+
+          return (
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() => toggleExpand(item.id)}
+              style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.border }]}
+            >
+              <View style={[styles.cardAccentBar, { backgroundColor: item.isTrusted ? '#3B82F6' : (hasIssues ? '#EF4444' : theme.primary) }]} />
+
+              <View style={styles.cardInner}>
+                <View style={styles.cardHeader}>
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 8 }}>
+                    <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
+
+                    <View style={styles.warningColumn}>
+                      {item.isTrusted ? (
+                        <View style={[styles.warningBadge, { backgroundColor: '#DBEAFE' }]}>
+                          <Text style={[styles.warningBadgeText, { color: '#2563EB' }]}>Sicher</Text>
+                        </View>
+                      ) : (
+                        <>
+                          <View style={[styles.warningBadge, styles.badgeWeak, { opacity: weak ? 1 : 0 }]}>
+                            <Text style={[styles.warningBadgeText, styles.badgeTextWeak]}>Schwach</Text>
+                          </View>
+                          <View style={[styles.warningBadge, styles.badgeDuplicate, { opacity: isDuplicate ? 1 : 0 }]}>
+                            <Text style={[styles.warningBadgeText, styles.badgeTextDuplicate]}>Doppelt</Text>
+                          </View>
+                          <View style={[styles.warningBadge, styles.badgeOld, { opacity: old ? 1 : 0 }]}>
+                            <Text style={[styles.warningBadgeText, styles.badgeTextOld]}>Veraltet</Text>
+                          </View>
+                        </>
+                      )}
+                    </View>
+                  </View>
+
+                  <View style={styles.cardActionsTop}>
+                    <Text style={{ fontSize: 14, color: theme.subtext, marginLeft: 4 }}>{isExpanded ? '▲' : '▼'}</Text>
+                  </View>
+                </View>
+
+                {isExpanded && (
+                  <View style={{ marginTop: 8 }}>
+                    {item.username ? (
+                      <View style={styles.infoRow}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={[styles.infoLabel, { color: theme.subtext }]}>Benutzername</Text>
+                          <Text style={[styles.infoValue, { color: theme.text }]} numberOfLines={1}>{item.username}</Text>
+                        </View>
+                        <TouchableOpacity style={[styles.miniBtn, { backgroundColor: theme.primaryLight }]} onPress={() => copyToClipboard(item.username, 'Benutzername')}>
+                          <Text style={[styles.miniBtnText, { color: theme.primary }]}>Kopieren</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
+
+                    {item.link ? (
+                      <View style={styles.infoRow}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={[styles.infoLabel, { color: theme.subtext }]}>Website</Text>
+                          <TouchableOpacity onPress={() => openLink(item.link)}>
+                            <Text style={[styles.infoValue, { color: theme.primary, textDecorationLine: 'underline' }]} numberOfLines={1}>
+                              {item.link}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                        <TouchableOpacity style={[styles.miniBtn, { backgroundColor: theme.primaryLight }]} onPress={() => openLink(item.link)}>
+                          <Text style={[styles.miniBtnText, { color: theme.primary }]}>Öffnen</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
+
+                    {item.lastChanged ? (
+                      <View style={styles.infoRow}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={[styles.infoLabel, { color: theme.subtext }]}>Letzte Änderung</Text>
+                          <Text style={[styles.infoValue, { color: old ? '#D97706' : theme.text }]} numberOfLines={1}>
+                            {item.lastChanged} {old ? '⚠️ (älter als 1 Jahr)' : ''}
+                          </Text>
+                        </View>
+                      </View>
+                    ) : null}
+
+                    <View style={styles.infoRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={[styles.infoLabel, { color: theme.subtext }]}>Passwort / PIN</Text>
+                        <Text style={[styles.infoValue, { color: theme.text, fontWeight: 'bold' }]} numberOfLines={1}>
+                          {showPasswordId === item.id ? item.password : '••••••••••••'}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <TouchableOpacity
+                          style={[styles.miniBtn, { backgroundColor: theme.primaryLight }]}
+                          onPress={() => setShowPasswordId(showPasswordId === item.id ? null : item.id)}
+                        >
+                          <Text style={[styles.miniBtnText, { color: theme.primary }]}>
+                            {showPasswordId === item.id ? 'Verbergen' : 'Anzeigen'}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.miniBtn, { backgroundColor: theme.primaryLight }]} onPress={() => copyToClipboard(item.password, 'Passwort')}>
+                          <Text style={[styles.miniBtnText, { color: theme.primary }]}>Kopieren</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+
+                    {item.subTasks && item.subTasks.length > 0 && (
+                      <View style={{ marginTop: 8, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 6 }}>
+                        <Text style={[styles.infoLabel, { color: theme.primary, marginBottom: 4 }]}>Unteraufgaben / Zusatzinfos:</Text>
+                        {item.subTasks.map(st => (
+                          <View key={st.id} style={[styles.subTaskDisplayCard, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
+                            <Text style={{ fontSize: 13, fontWeight: 'bold', color: theme.text }}>{st.name || 'Unbenannt'}</Text>
+                            {st.note ? <Text style={{ fontSize: 12, color: theme.subtext, marginTop: 2 }}>{st.note}</Text> : null}
+                          </View>
+                        ))}
+                      </View>
+                    )}
+
+                    <View style={styles.expandedActionsRow}>
+                      <TouchableOpacity
+                        onPress={() => handleOpenEditModal(item)}
+                        style={[styles.expandedActionBtn, { backgroundColor: theme.primaryLight }]}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: 'bold', color: theme.primary }}>✏️ Bearbeiten</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => handleDeletePassword(item.id)}
+                        style={[styles.expandedActionBtn, { backgroundColor: theme.dangerBg }]}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#EF4444' }}>🗑️ Löschen</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+              </View>
+            </TouchableOpacity>
+          );
+        }}
+        ListEmptyComponent={
+          <Text style={[styles.emptyText, { color: theme.subtext }]}>Keine passenden Einträge gefunden.</Text>
+        }
+      />
+
+      <TouchableOpacity
+        style={[styles.fab, { backgroundColor: theme.primary }]}
+        onPress={handleOpenAddModal}
+      >
+        <Text style={styles.fabText}>+</Text>
+      </TouchableOpacity>
+
+      {renderPinModal()}
+
+      <Modal visible={isBackupModalOpen} animationType="slide" transparent={true}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: theme.cardBg }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              {backupActionType === 'export' ? 'Backup verschlüsseln (AES-256-GCM)' : 'Backup entschlüsseln (AES-256-GCM)'}
+            </Text>
+            <Text style={[styles.subtextCustom, { color: theme.subtext, marginBottom: 16, fontSize: 13 }]}>
+              {backupActionType === 'export'
+                ? 'Gib ein sicheres Passwort (mind. 10 Zeichen) ein und bestätige es, um das Backup mit PBKDF2 + AES-256-GCM zu schützen.'
+                : 'Gib das Passwort ein, mit dem dieses Backup verschlüsselt wurde.'}
+            </Text>
+
+            <TextInput
+              placeholder={backupActionType === 'export' ? 'Backup-Passwort vergeben' : 'Backup-Passwort'}
+              placeholderTextColor={theme.subtext}
+              secureTextEntry
+              editable={!isBackupProcessing}
+              style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+              value={backupPassword}
+              onChangeText={setBackupPassword}
+              autoCapitalize="none"
+            />
+
+            {backupActionType === 'export' && (
+              <TextInput
+                placeholder="Passwort wiederholen"
+                placeholderTextColor={theme.subtext}
+                secureTextEntry
+                editable={!isBackupProcessing}
+                style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+                value={backupPasswordConfirm}
+                onChangeText={setBackupPasswordConfirm}
+                autoCapitalize="none"
+              />
+            )}
+
+            {isBackupProcessing && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                <ActivityIndicator size="small" color={theme.primary} />
+                <Text style={{ color: theme.subtext, fontSize: 13 }}>
+                  {backupActionType === 'export' ? 'Schlüssel wird abgeleitet & verschlüsselt...' : 'Backup wird entschlüsselt & geprüft...'}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.btn, { backgroundColor: theme.border, opacity: isBackupProcessing ? 0.6 : 1 }]}
+                onPress={closeBackupModal}
+                disabled={isBackupProcessing}
+              >
+                <Text style={[styles.btnText, { color: theme.text }]}>Abbrechen</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.btn, { backgroundColor: theme.primary, opacity: isBackupProcessing ? 0.6 : 1 }]}
+                onPress={backupActionType === 'export' ? executeEncryptedExport : executeEncryptedImport}
+                disabled={isBackupProcessing}
+              >
+                <Text style={[styles.btnText, { color: '#FFF' }]}>
+                  {backupActionType === 'export' ? 'Exportieren' : 'Wiederherstellen'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={isModalOpen} animationType="slide" transparent={true}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: theme.cardBg, maxHeight: '90%' }]}>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              {editingId ? 'Eintrag bearbeiten' : 'Neuer Eintrag'}
+            </Text>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <TextInput
+                placeholder="Titel (z. B. Bank-PIN) *"
+                placeholderTextColor={theme.subtext}
+                style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+                value={title}
+                onChangeText={setTitle}
+                returnKeyType="next"
+                onSubmitEditing={() => usernameRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+
+              <TextInput
+                ref={usernameRef}
+                placeholder="Benutzername / E-Mail (optional)"
+                placeholderTextColor={theme.subtext}
+                style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+                value={username}
+                onChangeText={setUsername}
+                autoCapitalize="none"
+                returnKeyType="next"
+                onSubmitEditing={() => linkRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+
+              <TextInput
+                ref={linkRef}
+                placeholder="Web-Link (optional)"
+                placeholderTextColor={theme.subtext}
+                style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+                value={link}
+                onChangeText={setLink}
+                autoCapitalize="none"
+                returnKeyType="next"
+                onSubmitEditing={() => dateRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+
+              <TextInput
+                ref={dateRef}
+                placeholder="Letzte Änderung (TTMMJJJJ)"
+                placeholderTextColor={theme.subtext}
+                style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+                value={lastChangedInput}
+                onChangeText={setLastChangedInput}
+                keyboardType="numeric"
+                maxLength={8}
+                returnKeyType="next"
+                onSubmitEditing={() => passwordRef.current?.focus()}
+                blurOnSubmit={false}
+              />
+
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                <TextInput
+                  ref={passwordRef}
+                  placeholder="Passwort oder PIN (z.B. 1234) *"
+                  placeholderTextColor={theme.subtext}
+                  style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg, flex: 1, marginBottom: 0 }]}
+                  value={password}
+                  onChangeText={setPassword}
+                />
+                <TouchableOpacity style={[styles.btnGen, { backgroundColor: theme.primary }]} onPress={generateRandomPassword}>
+                  <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>Generieren</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.strengthContainer}>
+                <View style={styles.strengthHeaderRow}>
+                  <Text style={[styles.strengthLabelTitle, { color: theme.subtext }]}>Sicherheit:</Text>
+                  <Text style={[styles.strengthLabelText, { color: strengthInfo.color }]}>
+                    {strengthInfo.label} ({strengthInfo.score}%)
+                  </Text>
+                </View>
+                <View style={[styles.strengthBarBg, { backgroundColor: theme.border }]}>
+                  <View style={[styles.strengthBarFill, { width: `${strengthInfo.score}%`, backgroundColor: strengthInfo.color }]} />
+                </View>
+              </View>
+
+              <View style={[styles.settingRow, { borderBottomColor: theme.border, marginVertical: 8 }]}>
+                <View style={{ flex: 1, marginRight: 10 }}>
+                  <Text style={[styles.settingText, { color: theme.text, fontWeight: 'bold' }]}>Als sicher markieren (Ausnahme)</Text>
+                  <Text style={{ fontSize: 11, color: theme.subtext, marginTop: 2 }}>Ignoriert Warnungen (z. B. für Bank-PINs)</Text>
+                </View>
+                <Switch value={isTrusted} onValueChange={setIsTrusted} trackColor={{ false: '#cbd5e1', true: '#3b82f6' }} />
+              </View>
+
+              <View style={{ marginTop: 12, marginBottom: 16 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Text style={[styles.settingText, { color: theme.text, fontWeight: 'bold', fontSize: 14 }]}>Unteraufgaben / Zusatzfelder</Text>
+                  <TouchableOpacity style={[styles.miniBtn, { backgroundColor: theme.primaryLight }]} onPress={addSubTaskField}>
+                    <Text style={[styles.miniBtnText, { color: theme.primary }]}>+ Hinzufügen</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {subTasks.map((st) => (
+                  <View key={st.id} style={[styles.subTaskContainer, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
+                    <TextInput
+                      placeholder="Name (z.B. PIN)"
+                      placeholderTextColor={theme.subtext}
+                      style={[styles.subTaskInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.cardBg }]}
+                      value={st.name}
+                      onChangeText={(val) => updateSubTask(st.id, 'name', val)}
+                    />
+                    <TextInput
+                      placeholder="Notiz / Inhalt"
+                      placeholderTextColor={theme.subtext}
+                      style={[styles.subTaskInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.cardBg, marginTop: 6 }]}
+                      value={st.note}
+                      onChangeText={(val) => updateSubTask(st.id, 'note', val)}
+                    />
+                    <TouchableOpacity onPress={() => removeSubTask(st.id)} style={{ alignSelf: 'flex-end', marginTop: 4 }}>
+                      <Text style={{ color: '#EF4444', fontSize: 12, fontWeight: 'bold' }}>Entfernen ✖</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity style={[styles.btn, { backgroundColor: theme.border }]} onPress={() => setIsModalOpen(false)}>
+                  <Text style={[styles.btnText, { color: theme.text }]}>Abbrechen</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.btn, { backgroundColor: theme.primary }]} onPress={handleSavePassword}>
+                  <Text style={[styles.btnText, { color: '#FFF' }]}>Speichern</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={isSettingsOpen} animationType="slide">
+        <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }]}>
+          <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
+            <View style={styles.headerLeft}>
+              <Text style={styles.headerTitle}>Einstellungen</Text>
+            </View>
+            <TouchableOpacity onPress={() => setIsSettingsOpen(false)} style={styles.iconButton}>
+              <Text style={{ fontSize: 16, color: '#FFF', fontWeight: 'bold' }}>Fertig</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={[styles.tabBar, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
+            <TouchableOpacity style={[styles.tabItem, settingsTab === 'security' && { borderBottomColor: theme.primary, borderBottomWidth: 3 }]} onPress={() => setSettingsTab('security')}>
+              <Text style={[styles.tabText, { color: settingsTab === 'security' ? theme.primary : theme.subtext }]}>Sicherheit & Audit</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.tabItem, settingsTab === 'generator' && { borderBottomColor: theme.primary, borderBottomWidth: 3 }]} onPress={() => setSettingsTab('generator')}>
+              <Text style={[styles.tabText, { color: settingsTab === 'generator' ? theme.primary : theme.subtext }]}>Generator</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.tabItem, settingsTab === 'general' && { borderBottomColor: theme.primary, borderBottomWidth: 3 }]} onPress={() => setSettingsTab('general')}>
+              <Text style={[styles.tabText, { color: settingsTab === 'general' ? theme.primary : theme.subtext }]}>Allgemein</Text>
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView style={{ padding: 16 }}>
+            {settingsTab === 'security' && (
+              <View>
+                <View style={[styles.settingRow, { borderBottomColor: theme.border }]}>
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={[styles.settingText, { color: theme.text }]}>Auto-Lock (Minuten)</Text>
+                    <Text style={{ fontSize: 11, color: theme.subtext, marginTop: 2 }}>Sperrt die App nach Inaktivität</Text>
+                  </View>
+                  <TextInput
+                    style={[styles.numberInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+                    value={autoLockMinutes}
+                    onChangeText={handleAutoLockChange}
+                    keyboardType="numeric"
+                    maxLength={3}
+                  />
+                </View>
+
+                <TouchableOpacity style={[styles.settingRow, { borderBottomColor: theme.border }]} onPress={handleResetAppPin}>
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={[styles.settingText, { color: theme.text }]}>
+                      {hasPinConfigured ? 'App-PIN ändern' : 'App-PIN festlegen'}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.subtext, marginTop: 2 }}>Fallback, wenn keine Biometrie verfügbar ist</Text>
+                  </View>
+                  <Text style={{ color: theme.subtext }}>›</Text>
+                </TouchableOpacity>
+
+                <Text style={[styles.sectionHeader, { color: theme.primary }]}>💾 Verschlüsselte Backups</Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 6, marginBottom: 16 }}>
+                  <TouchableOpacity style={[styles.backupBtn, { backgroundColor: theme.primary, flex: 1 }]} onPress={handleStartExport}>
+                    <Text style={{ color: '#FFF', fontWeight: 'bold', fontSize: 14 }}>Backup exportieren</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.backupBtn, { backgroundColor: theme.cardBg, borderColor: theme.border, borderWidth: 1, flex: 1 }]} onPress={handleStartImport}>
+                    <Text style={{ color: theme.text, fontWeight: 'bold', fontSize: 14 }}>Backup importieren</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[styles.sectionHeader, { color: theme.primary }]}>🛡️ Passwort-Sicherheits-Check</Text>
+                <View style={[styles.auditContainer, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
+                  <View style={styles.auditItem}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.auditTitle, { color: theme.text }]}>Gesamteinträge</Text>
+                      <Text style={[styles.auditSub, { color: theme.subtext }]}>Gespeicherte Tresor-Einträge</Text>
+                    </View>
+                    <View style={styles.auditRightWrapper}>
+                      <View style={[styles.auditBadge, { backgroundColor: theme.inputBg }]}>
+                        <Text style={[styles.auditBadgeText, { color: theme.text }]}>{passwords.length}</Text>
+                      </View>
+                      <View style={styles.arrowPlaceholder} />
+                    </View>
+                  </View>
+
+                  <TouchableOpacity style={[styles.auditItem, { borderTopWidth: 1, borderTopColor: theme.border }]} onPress={() => jumpToFilter('WEAK')} disabled={weakCount === 0}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.auditTitle, { color: theme.text }]}>Schwache Passwörter</Text>
+                      <Text style={[styles.auditSub, { color: theme.subtext }]}>Weniger als 8 Zeichen</Text>
+                    </View>
+                    <View style={styles.auditRightWrapper}>
+                      <View style={[styles.auditBadge, { backgroundColor: weakCount > 0 ? '#FEE2E2' : '#D1FAE5' }]}>
+                        <Text style={[styles.auditBadgeText, { color: weakCount > 0 ? '#EF4444' : '#10B981' }]}>{weakCount} {weakCount > 0 ? '⚠️' : '✅'}</Text>
+                      </View>
+                      {weakCount > 0 ? <Text style={[styles.arrowText, { color: theme.primary }]}>›</Text> : <View style={styles.arrowPlaceholder} />}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={[styles.auditItem, { borderTopWidth: 1, borderTopColor: theme.border }]} onPress={() => jumpToFilter('DUPLICATES')} disabled={duplicateList.length === 0}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.auditTitle, { color: theme.text }]}>Doppelte Passwörter</Text>
+                      <Text style={[styles.auditSub, { color: theme.subtext }]}>Mehrfach verwendete Codes</Text>
+                    </View>
+                    <View style={styles.auditRightWrapper}>
+                      <View style={[styles.auditBadge, { backgroundColor: duplicateList.length > 0 ? '#FFEDD5' : '#D1FAE5' }]}>
+                        <Text style={[styles.auditBadgeText, { color: duplicateList.length > 0 ? '#F97316' : '#10B981' }]}>{duplicateList.length} {duplicateList.length > 0 ? '⚠️' : '✅'}</Text>
+                      </View>
+                      {duplicateList.length > 0 ? <Text style={[styles.arrowText, { color: theme.primary }]}>›</Text> : <View style={styles.arrowPlaceholder} />}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={[styles.auditItem, { borderTopWidth: 1, borderTopColor: theme.border }]} onPress={() => jumpToFilter('OLD')} disabled={oldPasswordCount === 0}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.auditTitle, { color: theme.text }]}>Älter als 1 Jahr</Text>
+                      <Text style={[styles.auditSub, { color: theme.subtext }]}>Lange nicht geändert</Text>
+                    </View>
+                    <View style={styles.auditRightWrapper}>
+                      <View style={[styles.auditBadge, { backgroundColor: oldPasswordCount > 0 ? '#FEF3C7' : '#D1FAE5' }]}>
+                        <Text style={[styles.auditBadgeText, { color: oldPasswordCount > 0 ? '#D97706' : '#10B981' }]}>{oldPasswordCount} {oldPasswordCount > 0 ? '⚠️' : '✅'}</Text>
+                      </View>
+                      {oldPasswordCount > 0 ? <Text style={[styles.arrowText, { color: theme.primary }]}>›</Text> : <View style={styles.arrowPlaceholder} />}
+                    </View>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {settingsTab === 'generator' && (
+              <View>
+                <Text style={[styles.sectionHeader, { color: theme.primary, marginTop: 0 }]}>🔑 Passwort-Generator Optionen</Text>
+                <View style={[styles.settingRow, { borderBottomColor: theme.border }]}>
+                  <Text style={[styles.settingText, { color: theme.text }]}>Zeichenlänge</Text>
+                  <TextInput
+                    style={[styles.numberInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
+                    value={genLength}
+                    onChangeText={setGenLength}
+                    keyboardType="numeric"
+                    maxLength={2}
+                  />
+                </View>
+                <View style={[styles.settingRow, { borderBottomColor: theme.border }]}>
+                  <Text style={[styles.settingText, { color: theme.text }]}>Sonderzeichen einschließen (!@#...)</Text>
+                  <Switch value={useSymbols} onValueChange={setUseSymbols} trackColor={{ false: '#cbd5e1', true: '#3b82f6' }} />
+                </View>
+                <View style={[styles.settingRow, { borderBottomColor: theme.border }]}>
+                  <Text style={[styles.settingText, { color: theme.text }]}>Zahlen einschließen (0-9)</Text>
+                  <Switch value={useNumbers} onValueChange={setUseNumbers} trackColor={{ false: '#cbd5e1', true: '#3b82f6' }} />
+                </View>
+                <View style={[styles.settingRow, { borderBottomColor: theme.border }]}>
+                  <Text style={[styles.settingText, { color: theme.text }]}>Großbuchstaben (A-Z)</Text>
+                  <Switch value={useUppercase} onValueChange={setUseUppercase} trackColor={{ false: '#cbd5e1', true: '#3b82f6' }} />
+                </View>
+              </View>
+            )}
+
+            {settingsTab === 'general' && (
+              <View>
+                <View style={[styles.settingRow, { borderBottomColor: theme.border, marginTop: 0 }]}>
+                  <Text style={[styles.settingText, { color: theme.text }]}>Dunkelmodus</Text>
+                  <Switch value={isDarkMode} onValueChange={setIsDarkMode} trackColor={{ false: '#cbd5e1', true: '#3b82f6' }} />
+                </View>
+
+                <TouchableOpacity style={[styles.settingRow, { borderBottomColor: theme.border }]} onPress={() => setIsGuideOpen(true)}>
+                  <Text style={[styles.settingText, { color: theme.text }]}>📖 Benutzerhandbuch</Text>
+                  <Text style={{ color: theme.subtext }}>›</Text>
+                </TouchableOpacity>
+
+                <View style={[styles.devSection, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
+                  <Text style={[styles.devTitle, { color: theme.text }]}>Entwicklerinformationen</Text>
+                  <Text style={[styles.devText, { color: theme.subtext }]}>Entwickler: Özgür Cetin</Text>
+                  <Text style={[styles.devText, { color: theme.subtext }]}>E-Mail: ozgur.cetin@web.de</Text>
+                  <Text style={[styles.devText, { color: theme.subtext }]}>Version: 5.0.0 (SecureStore + AES-256-GCM Tresor & PIN-Fallback)</Text>
+                </View>
+              </View>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
+      <Modal visible={isGuideOpen} animationType="fade">
+        <SafeAreaView style={[styles.container, { backgroundColor: theme.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }]}>
+          <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
+            <View style={styles.headerLeft}>
+              <Text style={styles.headerTitle}>Benutzerhandbuch</Text>
+            </View>
+            <TouchableOpacity onPress={() => setIsGuideOpen(false)} style={styles.iconButton}>
+              <Text style={{ fontSize: 16, color: '#FFF', fontWeight: 'bold' }}>Schließen</Text>
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView style={{ padding: 16 }}>
+            <Text style={[styles.guideHeading, { color: theme.primary }]}>1. Die Hauptansicht & Tresor-Sicherheit</Text>
+            <Text style={[styles.guideText, { color: theme.subtext }]}>
+              • Tresor-Sicherheit (Health Score): Zeigt den Sicherheitszustand deiner Einträge.{'\n'}
+              • Biometrie & App-PIN: Ohne Biometrie öffnet sich der Tresor nicht still, sondern verlangt eine App-PIN (beim ersten Start festlegbar).{'\n'}
+              • Lokale Verschlüsselung: Der Master-Key liegt im SecureStore, die Tresor-Einträge werden mit AES-256-GCM verschlüsselt gespeichert.
+            </Text>
+            <View style={{ height: 30 }} />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </View>
   );
 }
+
+const lightTheme = {
+  bg: '#F1F5F9', headerBg: '#061A3A', cardBg: '#FFFFFF', inputBg: '#F8FAFC',
+  text: '#1E293B', subtext: '#64748B', border: '#E2E8F0', primary: '#2563EB',
+  primaryLight: '#DBEAFE', actionBg: '#F1F5F9', dangerBg: '#FEE2E2'
+};
+
+const darkTheme = {
+  bg: '#090D16', headerBg: '#061A3A', cardBg: '#111827', inputBg: '#1F2937',
+  text: '#F3F4F6', subtext: '#9CA3AF', border: '#1F2937', primary: '#3B82F6',
+  primaryLight: '#1E3A8A', actionBg: '#1F2937', dangerBg: '#450A0A'
+};
+
+const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44;
+const BANNER_HEIGHT = Math.round(SCREEN_WIDTH * 0.44);
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  lockCard: {
+    width: '88%', maxWidth: 380, borderRadius: 20, borderWidth: 1, padding: 24, elevation: 6,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8
+  },
+  bannerWrapper: {
+    width: '100%',
+    height: BANNER_HEIGHT,
+    paddingTop: STATUSBAR_HEIGHT,
+    backgroundColor: '#041024',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+  },
+  bannerImage: {
+    width: '100%',
+    height: '100%',
+  },
+  header: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16,
+    elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4
+  },
+  headerLeft: { flexDirection: 'row', alignItems: 'center' },
+  headerTitle: { fontSize: 18, fontWeight: 'bold', color: '#FFFFFF', letterSpacing: 0.5 },
+  iconButton: { padding: 6 },
+  tabBar: { flexDirection: 'row', borderBottomWidth: 1, elevation: 2 },
+  tabItem: { flex: 1, paddingVertical: 12, alignItems: 'center' },
+  tabText: { fontSize: 13, fontWeight: 'bold' },
+  searchFilterContainer: { paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1 },
+  searchTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  searchBarWrapper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12 },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 14 },
+  clearSearchBtn: { padding: 6 },
+  settingsInlineBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  filterBanner: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingHorizontal: 4 },
+  filterBannerText: { fontSize: 12, fontWeight: 'bold', color: '#EF4444' },
+  healthBanner: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    marginHorizontal: 16, marginTop: 12, padding: 14, borderRadius: 14, borderWidth: 1,
+    elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2
+  },
+  healthBannerLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  healthBannerTitle: { fontSize: 15, fontWeight: 'bold' },
+  healthBannerSub: { fontSize: 12, marginTop: 2 },
+  healthScoreBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  healthScoreText: { fontSize: 16, fontWeight: 'bold' },
+  card: {
+    borderRadius: 14, borderWidth: 1, marginBottom: 14, overflow: 'hidden', flexDirection: 'row',
+    elevation: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4
+  },
+  cardAccentBar: { width: 6 },
+  cardInner: { flex: 1, paddingHorizontal: 16, paddingVertical: 14 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 32 },
+  cardTitle: { fontSize: 16, fontWeight: 'bold', flex: 1 },
+  warningColumn: { flexDirection: 'column', alignItems: 'flex-end', justifyContent: 'center', gap: 4, marginLeft: 8, height: 32 },
+  warningBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, minWidth: 72, alignItems: 'center', justifyContent: 'center' },
+  warningBadgeText: { fontSize: 10, fontWeight: 'bold', textAlign: 'center' },
+  badgeWeak: { backgroundColor: '#FEE2E2' },
+  badgeTextWeak: { color: '#EF4444' },
+  badgeDuplicate: { backgroundColor: '#FFEDD5' },
+  badgeTextDuplicate: { color: '#F97316' },
+  badgeOld: { backgroundColor: '#FEF3C7' },
+  badgeTextOld: { color: '#D97706' },
+  cardActionsTop: { flexDirection: 'row', gap: 6, alignItems: 'center', height: 32 },
+  infoRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: 'rgba(0,0,0,0.03)', marginTop: 6
+  },
+  infoLabel: { fontSize: 10, textTransform: 'uppercase', fontWeight: '700', letterSpacing: 0.5, marginBottom: 2 },
+  infoValue: { fontSize: 13 },
+  miniBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  miniBtnText: { fontSize: 11, fontWeight: '700' },
+  emptyText: { textAlign: 'center', marginTop: 40, fontSize: 14 },
+  fab: {
+    position: 'absolute', right: 20, bottom: 20, width: 58, height: 58, borderRadius: 29,
+    justifyContent: 'center', alignItems: 'center', elevation: 6, shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 6
+  },
+  fabText: { color: '#FFF', fontSize: 30, lineHeight: 32 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
+  modalContent: {
+    borderRadius: 18, padding: 20, shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 10, elevation: 8
+  },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 8 },
+  input: { borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 12, fontSize: 14 },
+  numberInput: { borderWidth: 1, borderRadius: 8, padding: 6, width: 60, textAlign: 'center', fontSize: 14 },
+  btnGen: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
+  btnFull: { paddingVertical: 14, borderRadius: 10, alignItems: 'center', marginTop: 4 },
+  backupBtn: { paddingVertical: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  strengthContainer: { marginBottom: 16 },
+  strengthHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  strengthLabelTitle: { fontSize: 12, fontWeight: '600' },
+  strengthLabelText: { fontSize: 12, fontWeight: 'bold' },
+  strengthBarBg: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  strengthBarFill: { height: '100%', borderRadius: 3 },
+  subTaskContainer: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 8 },
+  subTaskInput: { borderWidth: 1, borderRadius: 8, padding: 8, fontSize: 13 },
+  subTaskDisplayCard: { borderWidth: 1, borderRadius: 8, padding: 8, marginBottom: 4 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 },
+  btn: { paddingHorizontal: 18, paddingVertical: 12, borderRadius: 10 },
+  btnText: { fontWeight: 'bold', fontSize: 14 },
+  settingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1 },
+  settingText: { fontSize: 15 },
+  sectionHeader: { fontSize: 15, fontWeight: 'bold', marginTop: 22, marginBottom: 6 },
+  auditContainer: { borderWidth: 1, borderRadius: 12, overflow: 'hidden', marginTop: 4 },
+  auditItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 14 },
+  auditTitle: { fontSize: 14, fontWeight: '600' },
+  auditSub: { fontSize: 12, marginTop: 2 },
+  auditRightWrapper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  auditBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, minWidth: 65, alignItems: 'center' },
+  auditBadgeText: { fontSize: 13, fontWeight: 'bold' },
+  arrowText: { fontSize: 13, fontWeight: 'bold', width: 12, textAlign: 'center' },
+  arrowPlaceholder: { width: 12 },
+  devSection: { marginTop: 28, padding: 16, borderRadius: 12, borderWidth: 1 },
+  devTitle: { fontSize: 15, fontWeight: 'bold', marginBottom: 6 },
+  devText: { fontSize: 13, marginBottom: 3 },
+  guideHeading: { fontSize: 15, fontWeight: 'bold', marginTop: 16, marginBottom: 4 },
+  guideText: { fontSize: 14, lineHeight: 20 },
+  expandedActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0,0,0,0.05)',
+    paddingTop: 10
+  },
+  expandedActionBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center'
+  }
+});
