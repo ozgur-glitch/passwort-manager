@@ -67,6 +67,8 @@ const DEFAULT_PASSWORDS = [
   }
 ];
 
+const yieldToUi = () => new Promise((resolve) => setTimeout(resolve, 30));
+
 export default function App() {
   const [isLocked, setIsLocked] = useState(true);
   const [autoLockMinutes, setAutoLockMinutes] = useState('5');
@@ -81,6 +83,7 @@ export default function App() {
   const [pinInput, setPinInput] = useState('');
   const [pinConfirmInput, setPinConfirmInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [isPinProcessing, setIsPinProcessing] = useState(false);
   const pinResolverRef = useRef(null);
 
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -147,11 +150,13 @@ export default function App() {
       setPinInput('');
       setPinConfirmInput('');
       setPinError('');
+      setIsPinProcessing(false);
       setPinModalVisible(true);
     });
   };
 
   const cancelPinAuth = () => {
+    if (isPinProcessing) return;
     setPinModalVisible(false);
     setPinInput('');
     setPinConfirmInput('');
@@ -162,13 +167,17 @@ export default function App() {
   };
 
   const submitPinAuth = async () => {
+    if (isPinProcessing) return;
     const cleanPin = pinInput.trim();
     if (cleanPin.length < 4) {
       setPinError('Bitte gib eine PIN mit mindestens 4 Zeichen ein.');
       return;
     }
 
+    setIsPinProcessing(true);
     try {
+      await yieldToUi();
+
       if (pinModalMode === 'setup') {
         if (cleanPin !== pinConfirmInput.trim()) {
           setPinError('Die PINs stimmen nicht überein.');
@@ -211,6 +220,8 @@ export default function App() {
       if (resolver) resolver(true);
     } catch (e) {
       setPinError('PIN-Prüfung fehlgeschlagen.');
+    } finally {
+      setIsPinProcessing(false);
     }
   };
 
@@ -374,7 +385,7 @@ export default function App() {
 
   useEffect(() => {
     const backAction = () => {
-      if (pinModalVisible) { cancelPinAuth(); return true; }
+      if (pinModalVisible && !isPinProcessing) { cancelPinAuth(); return true; }
       if (isGuideOpen) { setIsGuideOpen(false); return true; }
       if (isSettingsOpen) { setIsSettingsOpen(false); return true; }
       if (isModalOpen) { setIsModalOpen(false); return true; }
@@ -386,7 +397,7 @@ export default function App() {
     };
     const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => backHandler.remove();
-  }, [pinModalVisible, isGuideOpen, isSettingsOpen, isModalOpen, isBackupModalOpen, isBackupProcessing]);
+  }, [pinModalVisible, isPinProcessing, isGuideOpen, isSettingsOpen, isModalOpen, isBackupModalOpen, isBackupProcessing]);
 
   const toggleExpand = async (id) => {
     resetInactivityTimer();
@@ -472,6 +483,7 @@ export default function App() {
 
     setIsBackupProcessing(true);
     try {
+      await yieldToUi();
       const rawData = JSON.stringify({
         version: 1,
         exportedAt: new Date().toISOString(),
@@ -519,6 +531,7 @@ export default function App() {
 
     setIsBackupProcessing(true);
     try {
+      await yieldToUi();
       const fileContent = await FileSystem.readAsStringAsync(pendingImportUri, {
         encoding: FileSystem.EncodingType.UTF8,
       });
@@ -820,6 +833,7 @@ export default function App() {
             placeholderTextColor={theme.subtext}
             secureTextEntry
             keyboardType="numeric"
+            editable={!isPinProcessing}
             style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
             value={pinInput}
             onChangeText={(t) => { setPinInput(t); setPinError(''); }}
@@ -831,10 +845,20 @@ export default function App() {
               placeholderTextColor={theme.subtext}
               secureTextEntry
               keyboardType="numeric"
+              editable={!isPinProcessing}
               style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.inputBg }]}
               value={pinConfirmInput}
               onChangeText={(t) => { setPinConfirmInput(t); setPinError(''); }}
             />
+          )}
+
+          {isPinProcessing && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+              <ActivityIndicator size="small" color={theme.primary} />
+              <Text style={{ color: theme.subtext, fontSize: 13 }}>
+                {pinModalMode === 'setup' ? 'PIN wird gespeichert...' : 'PIN wird geprüft...'}
+              </Text>
+            </View>
           )}
 
           {pinError ? (
@@ -844,10 +868,18 @@ export default function App() {
           ) : null}
 
           <View style={styles.modalActions}>
-            <TouchableOpacity style={[styles.btn, { backgroundColor: theme.border }]} onPress={cancelPinAuth}>
+            <TouchableOpacity
+              style={[styles.btn, { backgroundColor: theme.border, opacity: isPinProcessing ? 0.6 : 1 }]}
+              onPress={cancelPinAuth}
+              disabled={isPinProcessing}
+            >
               <Text style={[styles.btnText, { color: theme.text }]}>Abbrechen</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.btn, { backgroundColor: theme.primary }]} onPress={submitPinAuth}>
+            <TouchableOpacity
+              style={[styles.btn, { backgroundColor: theme.primary, opacity: isPinProcessing ? 0.6 : 1 }]}
+              onPress={submitPinAuth}
+              disabled={isPinProcessing}
+            >
               <Text style={[styles.btnText, { color: '#FFF' }]}>
                 {pinModalMode === 'setup' ? 'PIN speichern' : 'Bestätigen'}
               </Text>
