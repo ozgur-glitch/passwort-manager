@@ -5,8 +5,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { gcm } from '@noble/ciphers/aes.js';
 import { bytesToHex, hexToBytes } from '@noble/ciphers/utils.js';
 
-const PBKDF2_ITERATIONS = 120000;
-const PIN_PBKDF2_ITERATIONS = 100000;
+const PBKDF2_ITERATIONS = 70000;
+const PIN_PBKDF2_ITERATIONS = 35000;
 const KEY_LENGTH_BYTES = 32; // AES-256
 const SALT_LENGTH_BYTES = 16;
 const IV_LENGTH_BYTES = 12;
