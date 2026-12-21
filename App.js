@@ -524,24 +524,13 @@ export default function App() {
       });
 
       if (!fileContent || fileContent.trim().length === 0) {
-        Alert.alert('Fehler', 'Die ausgewählte Backup-Datei ist leer.');
+        Alert.alert('Fehler', 'Backup-Datei ist leer (URI: ' + pendingImportUri + ').');
         return;
       }
 
-      let decryptedJson;
-      try {
-        decryptedJson = await decryptBackupPayload(fileContent.trim(), pwd);
-      } catch (cryptoErr) {
-        const msg = String(cryptoErr?.message || '');
-        if (msg.toLowerCase().includes('format') || msg.toLowerCase().includes('json') || msg.toLowerCase().includes('version')) {
-          Alert.alert('Fehler', 'Backup-Format nicht kompatibel (z. B. altes Backup oder beschädigte Datei).');
-        } else {
-          Alert.alert('Fehler', 'Wiederherstellung fehlgeschlagen. Passwort oder Datei prüfen.');
-        }
-        return;
-      }
-
+      const decryptedJson = await decryptBackupPayload(fileContent.trim(), pwd);
       const parsedData = JSON.parse(decryptedJson);
+
       if (!parsedData || !Array.isArray(parsedData.passwords)) {
         Alert.alert('Fehler', 'Ungültiges Datenformat im Backup.');
         return;
@@ -562,7 +551,10 @@ export default function App() {
       closeBackupModal();
       Alert.alert('Erfolg', 'Backup erfolgreich entschlüsselt und wiederhergestellt!');
     } catch (error) {
-      Alert.alert('Fehler', 'Wiederherstellung fehlgeschlagen. Passwort oder Datei prüfen.');
+      Alert.alert(
+        'Import-Detail',
+        `${error?.name || 'Error'}: ${error?.message || 'Unbekannter Fehler'}`
+      );
     } finally {
       setIsBackupProcessing(false);
     }
