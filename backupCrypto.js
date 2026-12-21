@@ -11,6 +11,13 @@ const KEY_LENGTH_BYTES = 32; // AES-256
 const SALT_LENGTH_BYTES = 16;
 const IV_LENGTH_BYTES = 12;
 
+function assertHex(value, fieldName) {
+  if (typeof value !== 'string' || value.length === 0 || value.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(value)) {
+    throw new Error(`Ungültiges Hex-Format in ${fieldName}.`);
+  }
+  return hexToBytes(value);
+}
+
 export async function encryptBackupPayload(plaintextString, password) {
   const saltBytes = await Crypto.getRandomBytesAsync(SALT_LENGTH_BYTES);
   const ivBytes = await Crypto.getRandomBytesAsync(IV_LENGTH_BYTES);
@@ -39,15 +46,20 @@ export async function encryptBackupPayload(plaintextString, password) {
 }
 
 export async function decryptBackupPayload(fileContent, password) {
-  const envelope = JSON.parse(fileContent);
+  let envelope;
+  try {
+    envelope = JSON.parse(fileContent);
+  } catch {
+    throw new Error('Ungültiges Backup-Format (kein gültiges JSON).');
+  }
 
-  if (envelope.version !== 2 || envelope.cipher !== 'AES-256-GCM') {
+  if (!envelope || envelope.version !== 2 || envelope.cipher !== 'AES-256-GCM') {
     throw new Error('Nicht unterstütztes Backup-Format.');
   }
 
-  const saltBytes = hexToBytes(envelope.salt);
-  const ivBytes = hexToBytes(envelope.iv);
-  const ciphertextBytes = hexToBytes(envelope.ciphertext);
+  const saltBytes = assertHex(envelope.salt, 'salt');
+  const ivBytes = assertHex(envelope.iv, 'iv');
+  const ciphertextBytes = assertHex(envelope.ciphertext, 'ciphertext');
   const iterations = Number(envelope.iterations) || PBKDF2_ITERATIONS;
 
   const keyBytes = pbkdf2(sha256, utf8ToBytes(password), saltBytes, {
@@ -65,7 +77,7 @@ export async function decryptBackupPayload(fileContent, password) {
 }
 
 export async function encryptWithMasterKey(plaintextString, masterKeyHex) {
-  const keyBytes = hexToBytes(masterKeyHex);
+  const keyBytes = assertHex(masterKeyHex, 'masterKeyHex');
   const ivBytes = await Crypto.getRandomBytesAsync(IV_LENGTH_BYTES);
 
   try {
@@ -84,14 +96,20 @@ export async function encryptWithMasterKey(plaintextString, masterKeyHex) {
 }
 
 export async function decryptWithMasterKey(envelopeString, masterKeyHex) {
-  const envelope = JSON.parse(envelopeString);
+  let envelope;
+  try {
+    envelope = JSON.parse(envelopeString);
+  } catch {
+    throw new Error('Ungültiges verschlüsseltes Tresor-Format (JSON).');
+  }
+
   if (!envelope || envelope.v !== 1 || envelope.alg !== 'AES-256-GCM') {
     throw new Error('Ungültiges verschlüsseltes Tresor-Format.');
   }
 
-  const keyBytes = hexToBytes(masterKeyHex);
-  const ivBytes = hexToBytes(envelope.iv);
-  const ciphertextBytes = hexToBytes(envelope.ciphertext);
+  const keyBytes = assertHex(masterKeyHex, 'masterKeyHex');
+  const ivBytes = assertHex(envelope.iv, 'iv');
+  const ciphertextBytes = assertHex(envelope.ciphertext, 'ciphertext');
 
   try {
     const cipher = gcm(keyBytes, ivBytes);
@@ -122,10 +140,15 @@ export async function createPinVerifier(pin) {
 }
 
 export function verifyPinVerifier(pin, verifierString) {
-  const record = JSON.parse(verifierString);
+  let record;
+  try {
+    record = JSON.parse(verifierString);
+  } catch {
+    return false;
+  }
   if (!record || !record.salt || !record.hash) return false;
 
-  const saltBytes = hexToBytes(record.salt);
+  const saltBytes = assertHex(record.salt, 'salt');
   const expectedHex = record.hash;
   const iterations = Number(record.iterations) || PIN_PBKDF2_ITERATIONS;
 
